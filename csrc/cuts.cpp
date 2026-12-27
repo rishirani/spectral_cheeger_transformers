@@ -28,63 +28,6 @@ Stat stat(i32 n, const i32* ptr, const i32* idx, const i8* x) {
   return {cut, vol, (i64)ptr[n]};
 }
 
-// Maximum flow (Dinic), iterative.
-struct Dinic {
-  struct Arc { i32 to; i64 cap; };
-  std::vector<Arc> arcs;            // arc e and its reverse e^1
-  std::vector<std::vector<i32>> out;
-  std::vector<i32> level, it, queue, path;
-  explicit Dinic(i32 n) : out(n), level(n), it(n) {}
-  void add(i32 a, i32 b, i64 cab, i64 cba) {
-    out[a].push_back((i32)arcs.size()); arcs.push_back({b, cab});
-    out[b].push_back((i32)arcs.size()); arcs.push_back({a, cba});
-  }
-  bool bfs(i32 s, i32 t) {
-    std::fill(level.begin(), level.end(), -1);
-    queue.clear(); queue.push_back(s); level[s] = 0;
-    for (size_t q = 0; q < queue.size(); ++q)
-      for (i32 e : out[queue[q]])
-        if (arcs[e].cap > 0 && level[arcs[e].to] < 0) {
-          level[arcs[e].to] = level[queue[q]] + 1; queue.push_back(arcs[e].to);
-        }
-    return level[t] >= 0;
-  }
-  i64 run(i32 s, i32 t) {
-    i64 flow = 0;
-    while (bfs(s, t)) {
-      std::fill(it.begin(), it.end(), 0);
-      path.clear();
-      i32 u = s;
-      for (;;) {
-        if (u == t) {
-          i64 f = std::numeric_limits<i64>::max();
-          for (i32 e : path) f = std::min(f, arcs[e].cap);
-          size_t keep = path.size();
-          for (size_t i = 0; i < path.size(); ++i) {
-            arcs[path[i]].cap -= f; arcs[path[i] ^ 1].cap += f;
-            if (arcs[path[i]].cap == 0 && keep == path.size()) keep = i;
-          }
-          flow += f;
-          u = arcs[path[keep] ^ 1].to;
-          path.resize(keep);
-          continue;
-        }
-        bool advanced = false;
-        for (; it[u] < (i32)out[u].size(); ++it[u]) {
-          i32 e = out[u][it[u]];
-          if (arcs[e].cap > 0 && level[arcs[e].to] == level[u] + 1) {
-            path.push_back(e); u = arcs[e].to; advanced = true; break;
-          }
-        }
-        if (!advanced) {
-          if (u == s) break;
-          u = arcs[path.back() ^ 1].to; path.pop_back(); ++it[u];
-        }
-      }
-    }
-    return flow;
-  }
-};
 }  // namespace
 
 extern "C" {
@@ -136,31 +79,100 @@ double moves(i32 n, const i32* ptr, const i32* idx, i8* x) {
   return cur;
 }
 
-// MQI (Lang and Rao, 2004): while the side S of smaller volume has a subset of lower conductance, move to one.
-// With a = |cut(S)| and c = vol(S), a minimum s-t cut minimizes c|cut(T)| - a vol(T) over subsets T of S.
+// MQI (Lang and Rao, 2004): the subset T of the side S of smaller volume with the lowest conductance.
+//
+// For l = |cut(S)| / vol(S), a subset is better than S if |cut(T)| - l vol(T) < 0. This is a minimum cut problem: node v
+// has supply b_v - l d_v, with b_v its edges that leave S, and edges inside S carry one unit each way. Nodes from which
+// no residual path leads to a node with negative supply are removed. Then l is lowered to the ratio of the rest, until
+// nothing is left. As in the incremental parametric cut of Hochbaum (2024), the flow is kept from one l to the next:
+// removed nodes have saturated their edges to the rest, which is what b_v gains when they leave, and a lower l only
+// raises supplies. The flow is found by push-relabel with exact distances at the start of each step.
 double mqi(i32 n, const i32* ptr, const i32* idx, i8* x) {
   Stat s = stat(n, ptr, idx, x);
   if (s.vol == 0 || s.vol == s.total) return std::numeric_limits<double>::infinity();
   if (2 * s.vol > s.total) { for (i32 u = 0; u < n; ++u) x[u] ^= 1; s.vol = s.total - s.vol; }
-  std::vector<i32> id(n);
-  while (s.cut > 0) {
-    i32 k = 0;
-    for (i32 u = 0; u < n; ++u) id[u] = x[u] ? k++ : -1;
-    Dinic g(k + 2);
-    i64 need = 0;
-    for (i32 u = 0; u < n; ++u) if (x[u]) {
-      i64 b = 0;
-      for (i32 e = ptr[u]; e < ptr[u + 1]; ++e) {
-        i32 v = idx[e];
-        if (!x[v]) ++b; else if (u < v) g.add(id[u], id[v], s.vol, s.vol);
-      }
-      i64 w = s.cut * (ptr[u + 1] - ptr[u]) - s.vol * b;
-      if (w > 0) { g.add(k, id[u], w, 0); need += w; } else if (w < 0) g.add(id[u], k + 1, -w, 0);
-    }
-    if (g.run(k, k + 1) >= need) break;
-    for (i32 u = 0; u < n; ++u) if (x[u] && g.level[id[u]] < 0) x[u] = 0;
-    s = stat(n, ptr, idx, x);
+  if (s.cut == 0) return 0;
+  // the graph inside S
+  std::vector<i32> node, id(n, -1);
+  for (i32 u = 0; u < n; ++u) if (x[u]) { id[u] = (i32)node.size(); node.push_back(u); }
+  i32 k = (i32)node.size();
+  std::vector<i32> start(k + 1, 0), to;
+  std::vector<i64> supply(k), deg(k);
+  const i64 unit = (i64(1) << 61) / s.total;  // fixed point; supplies stay below 2^62
+  auto level_of = [&](i64 cut, i64 vol) { return (i64)((__int128)cut * unit / vol); };
+  i64 l = level_of(s.cut, s.vol);
+  for (i32 a = 0; a < k; ++a) {
+    i32 u = node[a];
+    i64 b = 0;
+    for (i32 e = ptr[u]; e < ptr[u + 1]; ++e) if (id[idx[e]] >= 0) to.push_back(id[idx[e]]); else ++b;
+    start[a + 1] = (i32)to.size();
+    deg[a] = ptr[u + 1] - ptr[u];
+    supply[a] = b * unit - l * deg[a];
   }
+  std::vector<i32> back(to.size()), next(start.begin(), start.end() - 1);
+  for (i32 a = 0; a < k; ++a)  // neighbors are sorted, so the edges into c arrive in the order of c's own list
+    for (i32 e = start[a]; e < start[a + 1]; ++e) back[e] = next[to[e]]++;
+  std::vector<i64> flow(to.size(), 0);
+  std::vector<i32> dist(k), queue, active;
+  std::vector<char> alive(k, 1), waiting(k, 0);
+  auto distances = [&] {  // steps to the nearest negative supply in the residual graph; k if there is none
+    queue.clear();
+    for (i32 a = 0; a < k; ++a) { dist[a] = k; if (alive[a] && supply[a] < 0) { dist[a] = 0; queue.push_back(a); } }
+    for (size_t h = 0; h < queue.size(); ++h) {
+      i32 a = queue[h];
+      for (i32 e = start[a]; e < start[a + 1]; ++e)
+        if (i32 c = to[e]; alive[c] && dist[c] == k && flow[back[e]] < unit) { dist[c] = dist[a] + 1; queue.push_back(c); }
+    }
+  };
+  while (true) {
+    distances();
+    active.clear();
+    for (i32 a = 0; a < k; ++a) { next[a] = start[a]; waiting[a] = alive[a] && supply[a] > 0 && dist[a] < k; if (waiting[a]) active.push_back(a); }
+    i64 work = 0;
+    for (size_t h = 0; h < active.size(); ++h) {
+      i32 a = active[h];
+      waiting[a] = 0;
+      while (supply[a] > 0 && dist[a] < k) {
+        if (next[a] == start[a + 1]) {  // relabel
+          i32 best = k;
+          for (i32 e = start[a]; e < start[a + 1]; ++e) if (alive[to[e]] && flow[e] < unit) best = std::min(best, dist[to[e]] + 1);
+          work += start[a + 1] - start[a];
+          dist[a] = best; next[a] = start[a];
+          continue;
+        }
+        i32 e = next[a], c = to[e];
+        if (alive[c] && flow[e] < unit && dist[a] == dist[c] + 1) {
+          i64 f = std::min(supply[a], unit - flow[e]);
+          flow[e] += f; flow[back[e]] -= f; supply[a] -= f; supply[c] += f;
+          if (supply[c] > 0 && !waiting[c] && dist[c] < k) { waiting[c] = 1; active.push_back(c); }
+          if (supply[a] == 0) break;
+        }
+        ++next[a];
+      }
+      if (work > 4 * (i64)to.size() + k) {  // refresh the distances now and then
+        work = 0;
+        distances();
+        std::vector<i32> rest;
+        for (i32 a = 0; a < k; ++a) { next[a] = start[a]; waiting[a] = alive[a] && supply[a] > 0 && dist[a] < k; if (waiting[a]) rest.push_back(a); }
+        active.swap(rest);
+        h = (size_t)-1;
+      }
+    }
+    distances();
+    i64 vol = 0, cut = 0;
+    i32 removed = 0;
+    for (i32 a = 0; a < k; ++a) if (alive[a]) { if (dist[a] < k) vol += deg[a]; else ++removed; }
+    if (vol == 0 || removed == 0) break;  // no better subset
+    for (i32 a = 0; a < k; ++a) if (alive[a] && dist[a] == k) { alive[a] = 0; x[node[a]] = 0; }
+    for (i32 a = 0; a < k; ++a) if (alive[a]) {
+      cut += deg[a];
+      for (i32 e = start[a]; e < start[a + 1]; ++e) cut -= alive[to[e]];
+    }
+    i64 lower = level_of(cut, vol);
+    for (i32 a = 0; a < k; ++a) if (alive[a]) supply[a] += (l - lower) * deg[a];
+    l = lower;
+  }
+  s = stat(n, ptr, idx, x);
   return ratio(s.cut, s.vol, s.total);
 }
 

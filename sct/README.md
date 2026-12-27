@@ -8,7 +8,9 @@
 | `loss.py` | the expected-normalized-cut loss | "The training loss is nearly exact" |
 | `cuts.py` | Python interface to the C++ routines in [csrc/](../csrc/) | |
 | `search.py` | the test-time searches (chains and pruned beams), and the tracker that times every method and selects cuts to refine | Algorithm 1 |
-| `baselines/` | METIS restarts and spectral multistart | "Experiments", baselines |
+| `variants.py` | the networks of the ablations | "Ablations", parts of the network |
+| `networks.py` | downloads the real networks and turns them into graphs | "Neural baselines and real networks" |
+| `baselines/` | METIS restarts, spectral multistart, and a way to run either on several cores | "Experiments", baselines |
 
 ## The three forms of the network
 

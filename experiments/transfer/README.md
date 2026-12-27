@@ -2,7 +2,7 @@
 
 **Question.** SCT shares its weights across nodes, so a model trained on graphs with 100 nodes runs on graphs of any size. Does it still find good cuts there?
 
-**Setup.** The masked model trained at 100 nodes is applied to unused test graphs with 100, 1,000 and 10,000 nodes. At 1,000 nodes it is compared with the same network trained at that size, with batches of 16 graphs instead of 64, to separate the cost of transfer from the difficulty of larger graphs. There are 30 graphs per family at 100 nodes and 10 at the other sizes.
+**Setup.** The masked model trained at 100 nodes is applied to unused test graphs with 100, 1,000 and 10,000 nodes. It is compared with the same network trained at 1,000 nodes, with batches of 16 graphs instead of 64, to separate the cost of transfer from the difficulty of larger graphs. There are 30 graphs per family at 100 nodes and 10 at the other sizes.
 
 | Method | Time | Refinement |
 |---|---|---|
@@ -16,6 +16,8 @@
 Times include the eigenvectors. Every method uses one CPU core, and three graphs run at a time. The beam search with SCT also runs on a GPU, one graph at a time.
 
 **Run.** `sh experiments/transfer/run.sh`
+
+> The results are being updated: every method now uses a faster MQI, and the model trained at 1,000 nodes runs at all three sizes. The numbers below are from the first run, with the model trained at 100 nodes unless stated otherwise.
 
 **Findings.** Mean excess in percent over the best cut that any method in this experiment found.
 

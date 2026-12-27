@@ -1,4 +1,6 @@
 import itertools
+import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -251,3 +253,35 @@ def test_search_on_gpu(step):
     t = search.Tracker(g, 60, select=(8, 64))
     assert search.pruned_beam_search(g, model, t, np.random.default_rng(0), batch=16, distance=0.05, step=step, rounds=6) == 6
     assert t.best == pytest.approx(cuts.conductance(g, t.cut))
+
+
+def test_stuck_starts_are_local_optima():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from train import Batches, stuck_cut
+    rng = np.random.default_rng(9)
+    for family in graphs.FAMILIES:
+        g = graphs.sample(family, 200, rng)
+        x = stuck_cut(g, modes(g, 24)[1], rng, 0.2)
+        assert cuts.moves(g, x)[0] == pytest.approx(cuts.conductance(g, x), rel=1e-12)
+    s = next(iter(Batches(100, 4, 24, 0, stuck=1.0)))[4]
+    assert set(np.unique(s.numpy())) <= {-1.0, 0.0, 1.0}
+
+
+@pytest.mark.parametrize("name", ["node_tied", "node_wise", "mixer", "softmax"])
+def test_variants(name, tmp_path):
+    """Padding does not change the output, weights survive saving, and a pass runs on a single graph."""
+    from sct.model import load, save
+    from sct.variants import VARIANTS
+    rng = np.random.default_rng(10)
+    g = graphs.sample("two_blocks", 90, rng)
+    lam, V = modes(g, 24)
+    t = lambda a, pad=0: torch.nn.functional.pad(torch.tensor(np.asarray(a, np.float32)), (0, 0, 0, pad) if np.ndim(a) == 2 else (0, pad))[None]
+    model = VARIANTS[name]()
+    model.variant = name
+    pi, s, n = g.deg / g.deg.sum(), 2.0 * (V[:, 0] > 0) - 1, torch.tensor([float(g.n)])
+    out = [model(t(s, p), model.context(t(lam), t(V, p), t(pi, p), n), t(pi, p), n)[0][0, : g.n] for p in (0, 100 - g.n)]
+    assert torch.allclose(out[0], out[1], atol=1e-4)
+    save(model, tmp_path / "m.pt")
+    again = load(tmp_path / "m.pt")
+    assert torch.allclose(again(t(s), again.context(t(lam), t(V), t(pi), n), t(pi), n)[0][0], out[0], atol=1e-4)
+    assert search.refine_passes(g, again, cuts.sweep(g, V[:, 0])[1], 2, lam, V)[0] <= cuts.sweep(g, V[:, 0])[0]

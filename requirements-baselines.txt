@@ -1,0 +1,10 @@
+# The environment of the neural baselines. torch-cluster is installed after these, see experiments/neural/run.sh.
+networkx==3.6.1
+numpy==2.4.6
+pymetis==2025.2.2
+scikit-learn==1.9.1
+scipy==1.17.1
+torch==2.11.0
+torch-geometric==2.8.1
+setuptools
+wheel

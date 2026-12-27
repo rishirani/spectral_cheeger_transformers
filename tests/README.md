@@ -20,3 +20,5 @@
 | `test_controls_do_not_use_a_model` | the controls run without a network |
 | `test_batched_sweep_equals_sweep` | the batched sweep used on a GPU finds the same cuts as the C++ sweep |
 | `test_search_on_gpu` | the search on a GPU reports the true conductance of its cuts |
+| `test_stuck_starts_are_local_optima` | the starting cuts of `--stuck` cannot be improved by single-node moves |
+| `test_variants` | the ablation networks ignore padding, survive saving and loading, and run on a single graph |

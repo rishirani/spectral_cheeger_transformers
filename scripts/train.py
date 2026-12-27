@@ -15,13 +15,26 @@ from sct import cuts, graphs, model as sct_model, search
 from sct.baselines.metis import metis
 from sct.loss import expected_ncut
 from sct.spectral import modes, random_combination
+from sct.variants import VARIANTS
+
+
+def stuck_cut(g, V, rng, radius, rounds=2):
+    """A cut that no single-node move improves, as the search meets them: greedy moves from a random start, then up to
+    `rounds` perturbations followed by moves, each kept if it is better."""
+    best = cuts.moves(g, cuts.sweep(g, random_combination(V, rng))[1])
+    for _ in range(rng.integers(rounds + 1)):
+        best = min(best, cuts.moves(g, cuts.perturb(g, best[1], radius * g.n, rng)), key=lambda c: c[0])
+    return best[1]
 
 
 class Batches(IterableDataset):
-    """Padded batches. Each graph comes from a random family, with a random kind of starting cut."""
+    """Padded batches. Each graph comes from a random family, with a random kind of starting cut.
 
-    def __init__(self, n, batch, k, seed, radius=0.2):
-        self.n, self.batch, self.k, self.seed, self.radius = n, batch, k, seed, radius
+    stuck: share of the starting cuts that greedy moves cannot improve. Half of these are then perturbed, as in the search.
+    """
+
+    def __init__(self, n, batch, k, seed, radius=0.2, stuck=0.0):
+        self.n, self.batch, self.k, self.seed, self.radius, self.stuck = n, batch, k, seed, radius, stuck
 
     def __iter__(self):
         torch.set_num_threads(1)
@@ -35,6 +48,13 @@ class Batches(IterableDataset):
                 g = graphs.sample(graphs.FAMILIES[rng.integers(len(graphs.FAMILIES))], N, rng)
                 m = g.n
                 lam[b], V[b, :m] = modes(g, self.k)
+                if self.stuck and rng.random() < self.stuck:
+                    x = stuck_cut(g, V[b, :m], rng, self.radius)
+                    if rng.random() < 0.5:
+                        x = cuts.perturb(g, x, self.radius * m, rng)
+                    A[b, np.repeat(np.arange(m), g.deg), g.indices] = 1
+                    d[b, :m], s[b, :m], n[b] = g.deg, 2.0 * x - 1, m
+                    continue
                 # spectral cut, sweep of a random combination, or a perturbation of one of these
                 kind = rng.integers(3)
                 spectral = kind == 0 or (kind == 2 and rng.random() < 0.5)
@@ -46,8 +66,10 @@ class Batches(IterableDataset):
             yield tuple(map(torch.from_numpy, (A, d, lam, V, s, n)))
 
 
-def unrolled_loss(model, batch, beta, passes):
+def unrolled_loss(model, batch, beta, passes, random_signs=False):
     A, d, lam, V, s, n = batch
+    if random_signs:
+        V = V * (2.0 * torch.randint(2, (len(V), 1, V.shape[2]), device=V.device) - 1)
     pi, loss = d / d.sum(1, keepdim=True), 0.0
     context = model.context(lam, V, pi, n)
     for _ in range(passes):
@@ -89,6 +111,8 @@ def main():
     p.add_argument("--channels", type=int, default=16)
     p.add_argument("--shared", action="store_true", help="modes do not attend to the cut, so they are computed once per graph")
     p.add_argument("--carry", action="store_true", help="feed the output mode tokens back, together with the cut")
+    p.add_argument("--variant", choices=list(VARIANTS), help="a network for the ablations, see sct/variants.py")
+    p.add_argument("--stuck", type=float, default=0.0, help="share of starting cuts that greedy moves cannot improve")
     p.add_argument("--lr", type=float, default=3e-3)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--workers", type=int, default=3)
@@ -101,25 +125,31 @@ def main():
     out.parent.mkdir(parents=True, exist_ok=True)
 
     torch.manual_seed(a.seed)
-    model = sct_model.SCT(a.modes, a.channels, shared=a.shared, carry=a.carry).to(a.device)
+    def build():
+        if not a.variant:
+            return sct_model.SCT(a.modes, a.channels, shared=a.shared, carry=a.carry)
+        m = VARIANTS[a.variant](modes=a.modes)
+        m.variant = a.variant
+        return m
+    model = build().to(a.device)
     validate = Validation(a.n, a.modes, a.val_graphs)
     print("spectral cut:", {f: round(v, 2) for f, v in validate.spectral.items()}, flush=True)
     opt = torch.optim.Adam(model.parameters(), a.lr)
     warm = max(1, min(100, a.steps // 10))
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda i: min((i + 1) / warm, 0.5 * (1 + math.cos(math.pi * max(0, i - warm) / max(1, a.steps - warm)))))
-    data = iter(DataLoader(Batches(a.n, a.batch, a.modes, a.seed), batch_size=None, num_workers=a.workers))
+    data = iter(DataLoader(Batches(a.n, a.batch, a.modes, a.seed, stuck=a.stuck), batch_size=None, num_workers=a.workers))
     best, log, start = np.inf, [], time.time()
     for step in range(1, a.steps + 1):
         beta = 0.5 * 10 ** (step / a.steps)
-        loss = unrolled_loss(model, [t.to(a.device) for t in next(data)], beta, a.passes)
+        loss = unrolled_loss(model, [t.to(a.device) for t in next(data)], beta, a.passes, random_signs=a.variant is not None)
         opt.zero_grad()
         loss.backward()
         norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
         sched.step()
         if step % a.val_every == 0 or step == a.steps:
-            cpu = sct_model.SCT(**model.config)
+            cpu = build()
             cpu.load_state_dict({k: v.cpu() for k, v in model.state_dict().items()})
             val = validate(cpu)
             mean = float(np.mean(list(val.values())))

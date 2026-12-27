@@ -1,7 +1,7 @@
 """Apply the same weights to test graphs of several sizes, next to classical baselines.
 
-On the CPU, several graphs run at once, each on its own core. With --device mps or cuda, only the beam search with SCT
-runs, one graph at a time. Use an otherwise idle machine.
+With --device mps or cuda, only the beam search with SCT runs. On the CPU, every method runs on one core, and METIS and
+the search without the network also run on all cores. One graph at a time, on an otherwise idle machine.
 """
 import os
 
@@ -23,10 +23,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sct import cuts, graphs, search
 from sct.baselines.metis import metis
 from sct.baselines.multistart import multistart
+from sct.baselines.parallel import on_all_cores
 from sct.model import load
 from sct.spectral import modes
 
-BEAM = dict(batch=64, distance=0.05, fresh=0.125)
+BEAM = dict(batch=128, distance=0.05, fresh=0.125)
+ILS = dict(BEAM, batch=32)  # the best width without the network; both were tuned in experiments/model_choice
 SELECT = (8, 64)
 
 
@@ -56,11 +58,25 @@ def run_graph(job):
     def record(method, best, seconds, **k):
         out.append(dict(family=family, graph=i, n=g.n, m=len(g.indices) // 2, method=method, best=float(best), seconds=seconds, **k))
 
-    if gpu:
-        for label, model in models.items():
+    def beam(model, step):
+        return lambda t, rng: search.pruned_beam_search(g, model, t, rng, step=step, **(ILS if step == "moves" else BEAM))
+
+    def run(runs):
+        """In an order that changes from graph to graph."""
+        names = list(runs)
+        shift = (i * len(graphs.FAMILIES) + graphs.FAMILIES.index(family)) % len(names)
+        for name in names[shift:] + names[:shift]:
             t = search.Tracker(g, a["budget"], select=SELECT)
-            rounds = search.pruned_beam_search(g, model, t, np.random.default_rng([i, a["seed"]]), **BEAM)
-            record(f"{label}, beam (GPU)", t.best, t.time(), trace=t.trace, rounds=rounds, candidates=t.candidates)
+            rounds = runs[name](t, np.random.default_rng([i, a["seed"]]))
+            record(name, t.best, t.time(), trace=t.trace, rounds=rounds, candidates=t.candidates)
+
+    def name(spec):
+        label, step = spec.split(":")
+        return f"{label}, beam{' + moves' * (step == 'sct+moves')}{' (GPU)' * gpu}", beam(models[label], step)
+
+    networks = dict(name(spec) for spec in a["beams"])
+    if gpu:
+        run(networks)
         return out
 
     start = time.perf_counter()
@@ -79,17 +95,17 @@ def run_graph(job):
     metis(g, t, np.random.default_rng([i, 0]))
     record("METIS + MQI, time of 10 passes", t.best, t.trace[-1][0], limit=short)
 
-    runs = {f"{label}, beam": lambda t, rng, model=model: search.pruned_beam_search(g, model, t, rng, **BEAM) for label, model in models.items()}
-    runs["control: single-node moves, beam"] = lambda t, rng: search.pruned_beam_search(g, None, t, rng, step="moves", **BEAM)
-    runs["control: no improvement, beam"] = lambda t, rng: search.pruned_beam_search(g, None, t, rng, step="none", **BEAM)
-    runs["METIS + MQI"] = lambda t, rng: metis(g, t, rng)
-    runs["spectral multistart"] = lambda t, rng: multistart(g, t, rng)
-    names = list(runs)
-    shift = (i * len(graphs.FAMILIES) + graphs.FAMILIES.index(family)) % len(names)
-    for name in names[shift:] + names[:shift]:
-        t = search.Tracker(g, a["budget"], select=SELECT)
-        rounds = runs[name](t, np.random.default_rng([i, a["seed"]]))
-        record(name, t.best, t.time(), trace=t.trace, rounds=rounds, candidates=t.candidates)
+    run({
+        **networks,
+        "control: single-node moves, beam": beam(None, "moves"),
+        "control: no improvement, beam": beam(None, "none"),
+        "METIS + MQI": lambda t, rng: metis(g, t, rng),
+        "spectral multistart": lambda t, rng: multistart(g, t, rng),
+    })
+    for name, f in (("METIS + MQI", lambda g, t, rng: metis(g, t, rng)),
+                    ("control: single-node moves, beam", lambda g, t, rng: search.pruned_beam_search(g, None, t, rng, step="moves", **ILS))):
+        trace, candidates, _ = on_all_cores(f, g, a["budget"], a["cores"], [i, a["seed"]], select=SELECT)
+        record(f"{name} (all cores)", trace[-1][1], a["budget"], trace=trace, candidates=candidates, cores=a["cores"])
     return out
 
 
@@ -99,10 +115,12 @@ def main():
     p.add_argument("--n", type=int, required=True)
     p.add_argument("--budget", type=float, required=True, help="seconds for each search")
     p.add_argument("--graphs", type=int, default=10, help="per family")
-    p.add_argument("--first", type=int, default=10, help="index of the first graph; test graphs 0 to 9 with 1,000 nodes were used earlier")
+    p.add_argument("--first", type=int, default=40, help="index of the first graph; test graphs 0 to 39 were used in earlier runs")
     p.add_argument("--split", default="test", choices=["val", "test"])
+    p.add_argument("--beams", nargs="+", required=True, help="label:step for each beam search with SCT; step is sct, or sct+moves for single-node moves after each pass")
+    p.add_argument("--cores", type=int, default=os.cpu_count(), help="for the methods that run on all cores")
     p.add_argument("--seed", type=int, default=1)
-    p.add_argument("--jobs", type=int, default=3, help="graphs at once, CPU only")
+    p.add_argument("--jobs", type=int, default=1, help="graphs at once, CPU only; more than one slows each of them down")
     p.add_argument("--device", default="cpu")
     p.add_argument("--out", required=True)
     a = vars(p.parse_args())

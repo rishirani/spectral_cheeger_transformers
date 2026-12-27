@@ -130,11 +130,16 @@ def soft_cut(z, pi, beta):
 
 
 def save(model, path, **info):
-    torch.save({"config": model.config, "state": model.state_dict(), "info": info}, path)
+    torch.save({"config": model.config, "variant": getattr(model, "variant", None), "state": model.state_dict(), "info": info}, path)
 
 
 def load(path, device="cpu"):
     d = torch.load(path, map_location=device, weights_only=True)
-    model = SCT(**d["config"]).to(device)
+    if d.get("variant"):
+        from .variants import VARIANTS
+        model = VARIANTS[d["variant"]](**d["config"]).to(device)
+        model.variant = d["variant"]
+    else:
+        model = SCT(**d["config"]).to(device)
     model.load_state_dict(d["state"])
     return model.eval()

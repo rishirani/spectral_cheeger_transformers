@@ -8,7 +8,26 @@ Each folder has a `README.md` with the question, the setup, the findings and the
 | [search](search/) | How should cuts be proposed, pruned and refined at test time? | preliminary: one training seed |
 | [control](control/) | Does the same search do as well without the network? | preliminary: it does better, on the CPU and against SCT on a GPU |
 | [transfer](transfer/) | Do weights trained on 100 nodes work on 1,000 and 10,000? Includes the comparison with classical solvers and the search without the network at both sizes | preliminary: yes at 1,000; at 10,000 METIS is better |
+| [model_choice](model_choice/) | Do more channels, or starting cuts taken from the search, give a better network? | done, on validation graphs: 16 channels, trained at 1,000 nodes, with moves after each pass |
+| [ipc](ipc/) | Does refining with MQI instead of IPC put METIS at a disadvantage? | done: the cuts are the same, IPC is faster |
+| [neural](neural/) | How does SCT compare with earlier neural methods? | running |
+| [networks](networks/) | Do weights trained on synthetic graphs work on real networks? | not run yet |
 | [time_n1000](time_n1000/) | The first design: does SCT find better cuts than classical solvers in the same time? | preliminary: one training seed |
+
+## Order of the runs
+
+| Step | Command | Time on a laptop |
+|---|---|---|
+| 1 | `sh experiments/attention_forms/run.sh` | 2 hours, trains the first three models |
+| 2 | `sh experiments/search/run.sh` | 1 hour |
+| 3 | `sh experiments/control/run.sh`, then `run_gpu.sh` | 1.5 hours |
+| 4 | `sh experiments/transfer/run.sh` | 10 hours, trains the model for 1,000 nodes |
+| 5 | `sh experiments/model_choice/run.sh` | 9 hours, needs the models of steps 1 and 4 |
+| any | `sh experiments/neural/run.sh` | 2 hours |
+| 6 | `sh experiments/networks/run.sh` | 2 hours, needs the model chosen in step 5 |
+| any | `sh experiments/ipc/run.sh`, `sh experiments/time_n1000/run.sh` | minutes; 40 minutes |
+
+The trained weights are in the repository, so every evaluation can also be run without training. Times are rough. Searches stop at a time limit, so their results vary a little with the machine and from run to run.
 
 ## Common setup
 

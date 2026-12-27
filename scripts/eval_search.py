@@ -46,6 +46,10 @@ SEARCHES = {
     # the same search without the network, and the classical methods under both refinement rules
     "control: single-node moves": (search.pruned_beam_search, dict(batch=64, step="moves", **DIVERSE), (8, 64)),
     "SCT + moves": (search.pruned_beam_search, dict(batch=64, step="sct+moves", **DIVERSE), (8, 64)),
+    # width of the batch and largest perturbation, tuned in the same way with and without the network
+    **{f"{name}, {label}": (search.pruned_beam_search, dict(dict(batch=64, step=step, **DIVERSE), **change), (8, 64))
+       for name, step in (("SCT + moves", "sct+moves"), ("control: single-node moves", "moves"))
+       for label, change in (("width 32", dict(batch=32)), ("width 128", dict(batch=128)), ("width 256", dict(batch=256)), ("radius 0.05", dict(radius=0.05)))},
     "control: no improvement": (search.pruned_beam_search, dict(batch=64, step="none", **DIVERSE), (8, 64)),
     "METIS, refine all": (no_model(metis), {}, None),
     "METIS": (no_model(metis), {}, (8, 64)),
@@ -81,7 +85,7 @@ def main():
     p.add_argument("--budget", type=float, default=10.0)
     p.add_argument("--split", default="val", choices=["val", "test"])
     p.add_argument("--device", default="cpu")
-    p.add_argument("--jobs", type=int, default=3, help="graphs at once, CPU only")
+    p.add_argument("--jobs", type=int, default=1, help="graphs at once, CPU only; more than one slows each of them down")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--searches", nargs="+", default=list(SEARCHES)[:11], choices=list(SEARCHES))
     p.add_argument("--out", required=True)

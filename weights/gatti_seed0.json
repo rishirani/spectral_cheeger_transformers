@@ -1,0 +1,166 @@
+{
+ "args": {
+  "code": "build/gatti/training.py",
+  "nmin": 100,
+  "nmax": 1000,
+  "minutes": 60.0,
+  "seed": 0,
+  "out": "weights/gatti_seed0.pt"
+ },
+ "log": [
+  {
+   "stage": "embedding",
+   "graphs": 5,
+   "loss": 0.5539409666700521,
+   "seconds": 0.10258889198303223
+  },
+  {
+   "stage": "embedding",
+   "graphs": 2105,
+   "loss": 0.15016649365156992,
+   "seconds": 584.7901010513306
+  },
+  {
+   "stage": "embedding",
+   "graphs": 5795,
+   "loss": 0.13476408064283896,
+   "seconds": 720.0782520771027
+  },
+  {
+   "stage": "embedding",
+   "graphs": 14680,
+   "loss": 0.12136343832018247,
+   "seconds": 1080.0548038482666
+  },
+  {
+   "stage": "embedding",
+   "graphs": 23640,
+   "loss": 0.12592975830673822,
+   "seconds": 1440.0425539016724
+  },
+  {
+   "stage": "embedding",
+   "graphs": 32500,
+   "loss": 0.1157546284639102,
+   "seconds": 1800.2099709510803
+  },
+  {
+   "stage": "embedding",
+   "graphs": 41275,
+   "loss": 0.11949856051904134,
+   "seconds": 2160.0930078029633
+  },
+  {
+   "stage": "embedding",
+   "graphs": 51800,
+   "loss": 0.12205437671357867,
+   "seconds": 2520.154063940048
+  },
+  {
+   "stage": "embedding",
+   "graphs": 62800,
+   "loss": 0.11829731779060967,
+   "seconds": 2880.0570118427277
+  },
+  {
+   "stage": "embedding",
+   "graphs": 73735,
+   "loss": 0.11661938969088079,
+   "seconds": 3240.0258271694183
+  },
+  {
+   "stage": "embedding",
+   "graphs": 87485,
+   "loss": 0.11783565572441149,
+   "seconds": 3600.1597769260406
+  },
+  {
+   "stage": "partitioning",
+   "graphs": 5,
+   "loss": 0.9999950885772705,
+   "seconds": 0.357043981552124,
+   "phi": 1.0,
+   "phi_sweep": 0.13423210193057805
+  },
+  {
+   "stage": "partitioning",
+   "graphs": 7405,
+   "loss": 0.1927198195978999,
+   "seconds": 360.1379098892212,
+   "phi": 0.1246674296619334,
+   "phi_sweep": 0.1127027900501181
+  },
+  {
+   "stage": "partitioning",
+   "graphs": 15120,
+   "loss": 0.19506278900429608,
+   "seconds": 720.2783620357513,
+   "phi": 0.1360683127191401,
+   "phi_sweep": 0.11523023501384211
+  },
+  {
+   "stage": "partitioning",
+   "graphs": 22610,
+   "loss": 0.18548094252124428,
+   "seconds": 1080.1127190589905,
+   "phi": 0.13906812093631796,
+   "phi_sweep": 0.11426426242184105
+  },
+  {
+   "stage": "partitioning",
+   "graphs": 30165,
+   "loss": 0.20061182087194174,
+   "seconds": 1440.0809409618378,
+   "phi": 0.14034273199917333,
+   "phi_sweep": 0.11596798238332647
+  },
+  {
+   "stage": "partitioning",
+   "graphs": 37655,
+   "loss": 0.17067590691521764,
+   "seconds": 1800.345957994461,
+   "phi": 0.13347522500129744,
+   "phi_sweep": 0.11591178373868799
+  },
+  {
+   "stage": "partitioning",
+   "graphs": 45155,
+   "loss": 0.19388295599911362,
+   "seconds": 2160.187976837158,
+   "phi": 0.1507993849814942,
+   "phi_sweep": 0.1185834430337163
+  },
+  {
+   "stage": "partitioning",
+   "graphs": 52780,
+   "loss": 0.18296597932558506,
+   "seconds": 2520.2328958511353,
+   "phi": 0.13863393026350346,
+   "phi_sweep": 0.11496399934231082
+  },
+  {
+   "stage": "partitioning",
+   "graphs": 60730,
+   "loss": 0.17022894945554434,
+   "seconds": 2880.1747839450836,
+   "phi": 0.12752060423359188,
+   "phi_sweep": 0.11632987980066804
+  },
+  {
+   "stage": "partitioning",
+   "graphs": 69060,
+   "loss": 0.1884500050386414,
+   "seconds": 3240.123825788498,
+   "phi": 0.14139441512600262,
+   "phi_sweep": 0.11522914478361683
+  },
+  {
+   "stage": "partitioning",
+   "graphs": 76855,
+   "loss": 0.18767755907401443,
+   "seconds": 3600.108122110367,
+   "phi": 0.14223885556622434,
+   "phi_sweep": 0.11876169950287695
+  }
+ ]
+}
