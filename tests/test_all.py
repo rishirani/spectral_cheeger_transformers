@@ -213,6 +213,13 @@ def test_controls_do_not_use_a_model(step):
     assert t.best == pytest.approx(cuts.conductance(g, t.cut)) and t.best <= cuts.sweep(g, modes(g, 1)[1][:, 0])[0]
 
 
+def test_network_with_moves_returns_local_optima():
+    g = graphs.sample("many_blocks", 100, np.random.default_rng(6))
+    t = search.Tracker(g, 60, refine=False)
+    search.pruned_beam_search(g, SCT(), t, np.random.default_rng(0), batch=16, distance=0.05, step="sct+moves", rounds=5)
+    assert t.best == pytest.approx(cuts.conductance(g, t.cut)) and cuts.moves(g, t.cut)[0] == pytest.approx(t.best)
+
+
 def test_perturb_stays_in_ball():
     rng = np.random.default_rng(3)
     g = graphs.sample("geometric", 100, rng)
@@ -220,3 +227,27 @@ def test_perturb_stays_in_ball():
     for connected in (True, False):
         for _ in range(50):
             assert 1 <= (cuts.perturb(g, x, 20, rng, connected) != x).sum() <= 20
+
+
+@pytest.mark.parametrize("family", graphs.FAMILIES)
+@pytest.mark.parametrize("device", ["cpu"] + ["mps"] * torch.backends.mps.is_available() + ["cuda"] * torch.cuda.is_available())
+def test_batched_sweep_equals_sweep(family, device):
+    rng = np.random.default_rng(7)
+    g = graphs.sample(family, 1000, rng)
+    z = np.concatenate([modes(g, 8)[1].T, rng.standard_normal((8, g.n))]).astype(np.float32)
+    u, v = np.repeat(np.arange(g.n), g.deg), g.indices.astype(np.int64)
+    cut, vol, x = search.sweep_batch(*(torch.as_tensor(a, device=device) for a in (z, u[u < v], v[u < v], g.deg.astype(np.float32))))
+    cut, vol, x = cut.cpu().numpy().astype(int), vol.cpu().numpy().astype(int), x.cpu().numpy()
+    for i in range(len(z)):
+        phi = cut[i] / min(vol[i], g.deg.sum() - vol[i])
+        assert phi == pytest.approx(cuts.conductance(g, x[i]), rel=1e-12) and phi == pytest.approx(cuts.sweep(g, z[i])[0], rel=1e-6)
+
+
+@pytest.mark.skipif(not torch.backends.mps.is_available() and not torch.cuda.is_available(), reason="needs a GPU")
+@pytest.mark.parametrize("step", ["sct", "sct+moves"])
+def test_search_on_gpu(step):
+    g = graphs.sample("geometric", 300, np.random.default_rng(8))
+    model = SCT(shared=True).to("mps" if torch.backends.mps.is_available() else "cuda")
+    t = search.Tracker(g, 60, select=(8, 64))
+    assert search.pruned_beam_search(g, model, t, np.random.default_rng(0), batch=16, distance=0.05, step=step, rounds=6) == 6
+    assert t.best == pytest.approx(cuts.conductance(g, t.cut))

@@ -43,4 +43,9 @@ print(tracker.best, tracker.cut)                        # conductance, and the c
 
 ## State of the results
 
-All results are preliminary: one training seed per model and graphs with 1,000 nodes. In these runs, SCT with a diverse beam search finds better cuts on average than restarted METIS and spectral multistart in the same time on one CPU core. The same search does better still when single-node moves replace the network, see [experiments/control/](experiments/control/).
+All results are preliminary: one training seed per model. On test graphs, SCT with a diverse beam search and weights trained on 100 nodes
+
+- finds better cuts on average than METIS + MQI and spectral multistart in the same time on graphs with 1,000 nodes, on a GPU and on one CPU core;
+- finds worse cuts than METIS + MQI on graphs with 10,000 nodes.
+
+At both sizes, the same search does better still when single-node moves replace the network. See [experiments/transfer/](experiments/transfer/) and [experiments/control/](experiments/control/).

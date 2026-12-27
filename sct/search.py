@@ -24,6 +24,7 @@ class Tracker:
         self.best, self.cut, self.trace, self.seen = np.inf, None, [], set()
         self.counts = []  # like trace, with the number of cuts proposed in place of the time
         self.candidates = 0
+        self.later = None  # a list: refinements wait there until flush() is called
         self.start = time.perf_counter()
 
     def time(self):
@@ -50,7 +51,17 @@ class Tracker:
                 heapq.heappush(self.waiting, (phi, len(self.seen), x))
         self.best_raw = min(self.best_raw, phi)
 
-    def _refine(self, x):
+    def flush(self):
+        """Do the refinements that wait."""
+        jobs, self.later = self.later, []
+        for x in jobs:
+            if self.running():
+                self._refine(x, now=True)
+
+    def _refine(self, x, now=False):
+        if self.later is not None and not now:
+            self.later.append(x)
+            return
         phi, y = cuts.refine(self.g, x)
         self._record(phi, y)
         self.refined.append((phi, y))
@@ -88,12 +99,50 @@ class Bound:
         context = self.context
         if self.model.carry and self.state is not None:
             context = torch.cat([self.state, context.expand(len(s) - len(self.state), -1, -1, -1)])
+        z, nxt = self.forward(s, keep)
+        return z.cpu().numpy(), nxt.cpu().numpy()
+
+    def forward(self, s, keep):
+        context = self.context
+        if self.model.carry and self.state is not None:
+            context = torch.cat([self.state, context.expand(len(s) - len(self.state), -1, -1, -1)])
         z, after = self.model(torch.as_tensor(np.asarray(s, np.float32), device=self.device), context, self.pi)
         if self.model.carry and keep:
             self.age = (self.age + 1) % self.reset
             self.state = after[:keep].clone() if self.age else None
-        nxt = 2 * soft_cut(z, self.pi, self.beta) - 1
-        return z.cpu().numpy(), nxt.cpu().numpy()
+        return z, 2 * soft_cut(z, self.pi, self.beta) - 1
+
+    @torch.inference_mode()
+    def start(self, s, g):
+        """One pass and the sweeps of all outputs on the device. Returns a function that waits for the result:
+        lists of conductances and cuts, and the next tokens. On a GPU the CPU is free until that function is called."""
+        z, nxt = self.forward(s, 0)
+        if not hasattr(self, "edges"):
+            u, v = np.repeat(np.arange(g.n), g.deg), g.indices
+            self.edges = [torch.as_tensor(a[u < v].astype(np.int64), device=self.device) for a in (u, v)]
+            self.deg = torch.as_tensor(g.deg.astype(np.float32), device=self.device)
+        cut, vol, x = sweep_batch(z, *self.edges, self.deg)
+
+        def wait():
+            c, v = cut.cpu().numpy().astype(np.int64), vol.cpu().numpy().astype(np.int64)
+            return c / np.minimum(v, int(g.deg.sum()) - v), x.cpu().numpy(), nxt.cpu().numpy()
+        return wait
+
+
+def sweep_batch(z, u, v, deg):
+    """Best threshold cut of every row of z (B, N), as cuts.sweep. (u, v) lists every edge once.
+
+    Returns the cut size, the volume and the 0/1 array. Counts are whole numbers in float32, exact below 2^24.
+    """
+    order = torch.argsort(z, dim=1, stable=True)
+    rank = torch.empty_like(order).scatter_(1, order, torch.arange(z.shape[1], device=z.device).expand_as(order))
+    a, b = rank[:, u], rank[:, v]
+    one = torch.ones_like(a, dtype=torch.float32)
+    # an edge is cut by the k-th threshold if exactly one end has rank <= k
+    cut = torch.zeros_like(z).scatter_add_(1, torch.minimum(a, b), one).scatter_add_(1, torch.maximum(a, b), -one).cumsum(1)[:, :-1]
+    vol = deg[order].cumsum(1)[:, :-1]
+    best = (cut / torch.minimum(vol, deg.sum() - vol)).argmin(1, keepdim=True)
+    return cut.gather(1, best)[:, 0], vol.gather(1, best)[:, 0], (rank <= best).to(torch.int8)
 
 
 def beam_search(g, model, tracker, rng, B=8, M=8, radius=0.2, rounds=None, connected=True):
@@ -148,12 +197,20 @@ def pruned_beam_search(g, model, tracker, rng, batch=64, branch=4, radius=0.2, d
     of the cut. distance: smallest number of differing nodes within the beam, as a fraction of n. fresh: fraction of
     the batch given to random starts. feed_refined: refined cuts also compete for the beam.
 
-    step is what improves the branches. "sct" is the network. The others are controls, with the same search and no
-    network (model is ignored): "moves" makes the best single-node moves until none helps, "none" keeps the branch.
+    step is what improves the branches. "sct" is the network. "sct+moves" makes single-node moves on the swept output of
+    the network, and continues from the resulting cut instead of the soft output. The others are controls, with the
+    same search and no network (model is ignored): "moves" makes the best single-node moves until none helps, "none" keeps the branch.
+
+    On a GPU, the sweeps run on the GPU too, and the CPU refines the cuts of one round during the pass of the next.
     """
-    lam, V = modes(g, model.config["modes"] if step == "sct" else K)
-    net = Bound(model, g, lam, V) if step == "sct" else None
-    improve = {"sct": None, "moves": cuts.moves, "none": lambda g, x: (cuts.conductance(g, x), x)}[step]
+    lam, V = modes(g, model.config["modes"] if step.startswith("sct") else K)
+    net = Bound(model, g, lam, V) if step.startswith("sct") else None
+
+    def combine(g, z):
+        phi, x = cuts.sweep(g, z)
+        return cuts.moves(g, x)
+
+    improve = {"sct": cuts.sweep, "sct+moves": combine, "moves": cuts.moves, "none": lambda g, x: (cuts.conductance(g, x), x)}[step]
 
     def start():
         phi, x = cuts.sweep(g, random_combination(V, rng))
@@ -163,6 +220,8 @@ def pruned_beam_search(g, model, tracker, rng, batch=64, branch=4, radius=0.2, d
     phi, x = cuts.sweep(g, V[:, 0])
     tracker.add(phi, x)
     size, random_slots, r = max(1, batch // branch), int(fresh * batch), 0
+    if net and net.device.type != "cpu":
+        tracker.later = []
     beam = prune([(phi, x, 2.0 * x - 1)] + [start() for _ in range(size - 1)], size, distance * g.n)
     while tracker.running() and (rounds is None or r < rounds):
         tokens = [t for _, _, t in beam if t is not None]
@@ -173,18 +232,30 @@ def pruned_beam_search(g, model, tracker, rng, batch=64, branch=4, radius=0.2, d
             tokens.append(2.0 * cuts.perturb(g, beam[i % len(beam)][1], radius * g.n, rng, connected) - 1)
             i += 1
         tokens = np.stack(tokens[:batch])
-        z, nxt = net(tokens) if net else (tokens, [None] * batch)
-        tracker.refined.clear()
+        if net and net.device.type != "cpu":
+            wait = net.start(tokens, g)
+            tracker.refined.clear()
+            tracker.flush()
+            swept = wait()
+        else:
+            swept = None
+            tracker.refined.clear()
+        z, nxt = (swept[1], swept[2]) if swept else net(tokens) if net else ((tokens > 0).astype(np.int8), [None] * batch)
         new, r = [], r + 1
-        for row, token in zip(z, nxt):
+        for i, (row, token) in enumerate(zip(z, nxt)):
             if not tracker.running():
                 break
-            phi, x = improve(g, (row > 0).astype(np.int8)) if improve else cuts.sweep(g, row)
+            if swept:
+                phi, x = cuts.moves(g, row) if step == "sct+moves" else (float(swept[0][i]), row)
+            else:
+                phi, x = improve(g, row)
             tracker.add(phi, x)
-            new.append((phi, x, token))
+            new.append((phi, x, 2.0 * x - 1 if step == "sct+moves" else token))
         if feed_refined:
             new += [(p, x, 2.0 * x - 1) for p, x in tracker.refined]
         beam = prune(beam + new, size, distance * g.n)
+    if tracker.later:
+        tracker.flush()
     return r
 
 

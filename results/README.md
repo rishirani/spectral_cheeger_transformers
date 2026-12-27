@@ -16,9 +16,11 @@ Files written by `scripts/eval_time.py` and `scripts/eval_search.py` have two pa
 | `candidates`, `distinct` | cuts proposed, and different cuts among them |
 | `rounds`, `seconds` | rounds or restarts made, and time used |
 
-**Excess conductance** is how much worse a cut is than the best cut known for the graph, in percent. The best known cut is the best one that any method in the same file found. It is not proven optimal.
+**Excess conductance** is how much worse a cut is than the best cut known for the graph, in percent. The best known cut is the best one that any method found, in the same file or in the files that an experiment's README names. It is not proven optimal.
 
 `_summary.json`, `.pdf` and `.png` are made from the main file by `scripts/plot_time.py`.
+
+`scripts/eval_transfer.py` writes the same format. Its records of single passes and of the short METIS run have no `trace`.
 
 Three files have other fields:
 

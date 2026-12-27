@@ -45,6 +45,7 @@ SEARCHES = {
     "diverse beam 64, refined fed back": (search.pruned_beam_search, dict(batch=64, feed_refined=True, **DIVERSE), (8, 64)),
     # the same search without the network, and the classical methods under both refinement rules
     "control: single-node moves": (search.pruned_beam_search, dict(batch=64, step="moves", **DIVERSE), (8, 64)),
+    "SCT + moves": (search.pruned_beam_search, dict(batch=64, step="sct+moves", **DIVERSE), (8, 64)),
     "control: no improvement": (search.pruned_beam_search, dict(batch=64, step="none", **DIVERSE), (8, 64)),
     "METIS, refine all": (no_model(metis), {}, None),
     "METIS": (no_model(metis), {}, (8, 64)),
@@ -59,8 +60,9 @@ def run_graph(job):
     model = load(a["weights"], a["device"])
     g = graphs.dataset(a["split"], family, a["n"], i + 1)[i]
     names = a["searches"][shift:] + a["searches"][:shift]
-    f, options, select = SEARCHES[names[0]]
-    f(g, model, search.Tracker(g, 0.5, select=select), np.random.default_rng(0), **options)  # start-up is not timed
+    for name in names if a["device"] != "cpu" else names[:1]:  # start-up is not timed; a GPU compiles for each new shape
+        f, options, select = SEARCHES[name]
+        f(g, model, search.Tracker(g, 0.5, select=select), np.random.default_rng(0), **options)
     out = []
     for name in names:
         f, options, select = SEARCHES[name]

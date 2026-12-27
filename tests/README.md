@@ -16,4 +16,7 @@
 | `test_perturb_stays_in_ball` | perturbations flip at least one node and at most the allowed number |
 | `test_prune_keeps_the_best_cuts_at_a_distance` | pruning keeps the best cuts that differ enough, and treats a set and its complement as one cut |
 | `test_searches_report_true_conductance` | the conductance that a search reports is that of the cut it returns, with and without selective refinement |
+| `test_network_with_moves_returns_local_optima` | with moves after the network, no single-node move improves the result |
 | `test_controls_do_not_use_a_model` | the controls run without a network |
+| `test_batched_sweep_equals_sweep` | the batched sweep used on a GPU finds the same cuts as the C++ sweep |
+| `test_search_on_gpu` | the search on a GPU reports the true conductance of its cuts |

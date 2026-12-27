@@ -16,9 +16,12 @@ def modes(g, k):
     else:
         # Lanczos on the normalized adjacency matrix is fastest unless the spectral gap is small (paths, geometric
         # graphs at large n). Then it is cut short, and shift-invert, which does not depend on the gap, takes over.
+        # Factorizing a large graph is slow unless it is very sparse, so Lanczos gets more time there.
+        patient = g.n > 3000 and len(g.indices) > 3 * g.n
         v0 = np.random.default_rng(0).standard_normal(g.n)
         try:
-            w, u = eigsh(a, k + 1, which="LA", v0=v0, tol=1e-8, maxiter=20, ncv=min(g.n, max(2 * k + 3, 50)))
+            w, u = eigsh(a, k + 1, which="LA", v0=v0, tol=1e-8, maxiter=200 if patient else 20,
+                         ncv=min(g.n, max(2 * k + 3, 60 if patient else 50)))
             w = 1 - w
         except ArpackNoConvergence:
             w, u = eigsh(sp.identity(g.n, format="csc") - a.tocsc(), k + 1, sigma=-1e-3, which="LM", v0=v0, tol=1e-8)

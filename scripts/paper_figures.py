@@ -17,9 +17,9 @@ def at(record, t):
     return min((phi for s, phi in record["trace"] if s <= t), default=np.nan)
 
 
-def curve(runs, method, ref, family=None):
-    """Mean excess (%) at TIMES; nan until every graph has a cut."""
-    e = np.array([[100 * (at(r, t) / ref[tuple(g)] - 1) for t in TIMES]
+def curve(runs, method, ref, family=None, times=TIMES):
+    """Mean excess (%) at the given times; nan until every graph has a cut."""
+    e = np.array([[100 * (at(r, t) / ref[tuple(g)] - 1) for t in times]
                   for run in runs for (m, *g), r in run.items() if m == method and family in (None, g[0])])
     return np.where(np.isnan(e).any(0), np.nan, np.nan_to_num(e).mean(0))
 
@@ -35,9 +35,9 @@ def panels(n, height=1.95, **k):
     return fig, axes
 
 
-def lines(ax, runs, methods, ref, title, family=None, top=12):
+def lines(ax, runs, methods, ref, title, family=None, top=12, times=TIMES):
     for method, (color, dash, label) in methods.items():
-        ax.plot(TIMES, curve(runs, method, ref, family), color=color, ls=dash, lw=1.6, label=label)
+        ax.plot(times, curve(runs, method, ref, family, times), color=color, ls=dash, lw=1.6, label=label)
     ax.set_xscale("log")
     ax.set_ylim(0, top)
     ax.set_xticks([0.1, 1, 10], ["0.1", "1", "10"])
@@ -54,14 +54,42 @@ def finish(fig, axes, path, xlabel="wall-clock time (s)", ylabel="excess (%)"):
     plt.close(fig)
 
 
-def draw(folder, root, forms, search, control, first, passes, radius, ref, first_ref):
-    # all methods at equal time
-    methods = {"diverse beam 64": (BLUE, "-", "SCT"), "control: single-node moves": (ORANGE, "--", "control: single-node moves"),
-               "METIS": (AQUA, "-.", "METIS"), "multistart": (YELLOW, ":", "spectral multistart")}
+def draw(folder, root, forms, search, control, first, passes, radius, ref, first_ref, transfer, transfer_ref):
+    # SCT and the classical solvers on test graphs of two sizes
+    methods = {"SCT trained at 100, beam (GPU)": (BLUE, "-", "SCT (GPU)"), "SCT trained at 100, beam": (ORANGE, "--", "SCT (CPU)"),
+               "METIS + MQI": (AQUA, "-.", "METIS"), "spectral multistart": (YELLOW, ":", "spectral multistart")}
+    fig, axes = panels(4)
+    for ax, (n, f, top) in zip(axes, ((1000, None, 10), (10000, None, 10), (10000, "many_blocks", 30), (10000, "geometric", 30))):
+        big = n == 10000
+        lines(ax, [transfer[n]], methods, transfer_ref[n], f"{TITLES[f]}, $N={n:,}$".replace(",0", "{,}0"), f, top, np.logspace(-0.5, np.log10(60), 40) if big else TIMES)
+        if big:
+            ax.set_xticks([1, 10, 60], ["1", "10", "60"])
+            ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+    finish(fig, axes, folder / "time.pdf")
+
+    # the same weights at three sizes, by family
+    styles = {"spectral cut": (MUTED, ":", "x", "spectral cut"), "SCT trained at 100, 10 passes": (ORANGE, "--", "^", "SCT, 10 passes"),
+              "METIS + MQI": (AQUA, "-.", "s", "METIS"), "SCT trained at 100, beam (GPU)": (BLUE, "-", "o", "SCT, beam search (GPU)")}
+    fig, axes = panels(5, sharey=True)
+    for ax, f in zip(axes, ("two_blocks", "many_blocks", "geometric", "preferential", "roach")):
+        for m, (color, dash, marker, label) in styles.items():
+            y = [np.mean([100 * (r["best"] / transfer_ref[n][tuple(g)] - 1) for (k, *g), r in run.items() if k == m and g[0] == f]) for n, run in transfer.items()]
+            ax.plot(list(transfer), y, color=color, ls=dash, marker=marker, ms=4, lw=1.6, label=label, clip_on=False)
+        ax.set(xscale="log", ylim=(0, 100))
+        ax.set_yscale("symlog", linthresh=1)
+        ax.set_yticks([0, 1, 10, 100], ["0", "1", "10", "100"])
+        ax.yaxis.set_minor_locator(matplotlib.ticker.NullLocator())
+        ax.set_xticks([100, 1000, 10000], ["100", "1,000", "10,000"], fontsize=7)
+        ax.xaxis.set_minor_locator(matplotlib.ticker.NullLocator())
+        ax.set_title({**TITLES, "roach": "Roach", "preferential": "Pref. attachment"}[f], fontsize=8)
+    finish(fig, axes, folder / "transfer.pdf", xlabel="number of nodes $N$ of the test graphs")
+
+    # all methods at equal time on validation graphs
+    methods = {"diverse beam 64": (BLUE, "-", "SCT"), "METIS": (AQUA, "-.", "METIS"), "multistart": (YELLOW, ":", "spectral multistart")}
     fig, axes = panels(4)
     for ax, f in zip(axes, (None, "two_blocks", "many_blocks", "preferential")):
         lines(ax, control.values(), methods, ref, TITLES[f], f, 20 if f == "many_blocks" else 12)
-    finish(fig, axes, folder / "time.pdf")
+    finish(fig, axes, folder / "time_val.pdf")
 
     # searches: one panel per width, and the family on which chains get stuck
     kinds = {"chains": (ORANGE, "--", "parallel chains"), "beam": (AQUA, "-.", "plain beam"), "diverse beam": (BLUE, "-", "diverse beam")}
@@ -73,13 +101,12 @@ def draw(folder, root, forms, search, control, first, passes, radius, ref, first
     # quality against passes, and the radius of the perturbations
     fig, axes = panels(2, 2.1)
     at_passes = np.unique(np.logspace(np.log10(64), np.log10(passes[0]["passes"]), 30).astype(int))
-    named = {"chains 64": kinds["chains"], "beam 64": kinds["beam"], "diverse beam 64": kinds["diverse beam"],
-             "control: single-node moves": (YELLOW, ":", "control: single-node moves")}
+    named = {"chains 64": kinds["chains"], "beam 64": kinds["beam"], "diverse beam 64": kinds["diverse beam"]}
     for m, (color, dash, label) in named.items():
         # the first cuts are starts and not passes, a difference of at most half a round
         e = [[100 * (min(phi for c, phi in r["counts"] if c <= n) / ref[r["family"], r["graph"]] - 1) for n in at_passes] for r in passes if r["method"] == m]
         axes[0].plot(at_passes, np.mean(e, 0), color=color, ls=dash, lw=1.6, label=label)
-    axes[0].set(xscale="log", xlabel="passes, or cuts improved by the control", ylim=(0, None))
+    axes[0].set(xscale="log", xlabel="network passes", ylim=(0, None))
     axes[0].set_xticks([100, 1000, 6400], ["100", "1,000", "6,400"])
     axes[0].xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
     axes[0].set_title("(a) searches, $W=64$", fontsize=8)
@@ -114,7 +141,7 @@ def draw(folder, root, forms, search, control, first, passes, radius, ref, first
 
     # graph by graph against the control and the classical methods
     fig, axes = panels(3, 2.5)
-    for ax, (m, name) in zip(axes, (("control: single-node moves", "control: single-node moves"), ("METIS", "METIS"), ("multistart", "spectral multistart"))):
+    for ax, (m, name) in zip(axes, (("control: single-node moves", "greedy ILS"), ("METIS", "METIS"), ("multistart", "spectral multistart"))):
         for (seed, run), (color, marker) in zip(control.items(), ((BLUE, "o"), (ORANGE, "^"))):
             graphs = [g for (k, *g) in run if k == m]
             x, y = (np.array([100 * (run[(k, *g)]["best"] / ref[tuple(g)] - 1) for g in graphs]) for k in ("diverse beam 64", m))
@@ -129,7 +156,7 @@ def draw(folder, root, forms, search, control, first, passes, radius, ref, first
     finish(fig, axes, folder / "pairs.pdf", xlabel=None, ylabel="excess of the other method (%)")
 
     # the first design
-    methods = {"SCT (CPU)": (BLUE, "-", "SCT (CPU)"), "SCT (GPU)": (ORANGE, "--", "SCT (GPU)"), "METIS + MQI": (AQUA, "-.", "METIS"),
+    methods = {"SCT (GPU)": (BLUE, "-", "SCT (GPU)"), "SCT (CPU)": (ORANGE, "--", "SCT (CPU)"), "METIS + MQI": (AQUA, "-.", "METIS"),
                "Spectral multistart": (YELLOW, ":", "spectral multistart")}
     fig, axes = panels(4)
     for ax, f in zip(axes, (None, "two_blocks", "many_blocks", "preferential")):
