@@ -35,17 +35,22 @@ from sct import graphs, search
 from sct.model import load
 
 g = graphs.dataset("val", "geometric", 1000, 1)[0]      # one graph with 1,000 nodes
-model = load("weights/sct_shared_c16_n100_seed0.pt")    # masked attention, trained on graphs with 100 nodes
+model = load("weights/sct_shared_c16_n1000_seed0.pt")   # the final model, trained on graphs with 1,000 nodes
 tracker = search.Tracker(g, budget=5.0, select=(8, 64)) # seconds, and which cuts to refine
-search.pruned_beam_search(g, model, tracker, np.random.default_rng(0), distance=0.05, fresh=0.125)
+search.pruned_beam_search(g, model, tracker, np.random.default_rng(0), batch=128, distance=0.05, fresh=0.125, step="sct+moves")
 print(tracker.best, tracker.cut)                        # conductance, and the cut as a 0/1 array
 ```
 
-## State of the results
+## Main results
 
-All results are preliminary: one training seed per model. On test graphs, SCT with a diverse beam search and weights trained on 100 nodes
+Mean excess conductance in percent over the best known cut, on 50 test graphs per size. Lower is better. All methods get the same time.
 
-- finds better cuts on average than METIS + MQI and spectral multistart in the same time on graphs with 1,000 nodes, on a GPU and on one CPU core;
-- finds worse cuts than METIS + MQI on graphs with 10,000 nodes.
+| Method | 1,000 nodes, 10 s | 10,000 nodes, 60 s |
+|---|---|---|
+| **SCT, GPU** | 0.39 | **0.20** |
+| SCT, one CPU core | 0.51 | 0.29 |
+| METIS + MQI, ten CPU cores | 1.02 | 1.97 |
+| Spectral multistart, one CPU core | 1.22 | 4.12 |
+| Same search without the network (greedy ILS), ten CPU cores | **0.04** | 0.87 |
 
-At both sizes, the same search does better still when single-node moves replace the network. See [experiments/transfer/](experiments/transfer/) and [experiments/control/](experiments/control/).
+The gain over METIS is largest on graphs with many communities, and METIS is slightly better on graphs with two. The network pays off at 10,000 nodes: at 1,000, the same search with greedy moves alone is as good or better. These numbers come from one training seed. See [experiments/transfer/](experiments/transfer/).

@@ -1,7 +1,7 @@
 """Turn the result files into the tables, numbers and figure of the paper.
 
 python scripts/make_paper.py --out <folder of the paper>   writes tables/*.tex and the figures there (see paper_figures.py).
-All excesses use one reference per graph: the best cut in any result file for that graph (for the first design, in its own file).
+All excesses use one reference per graph: the best cut in any result file for that graph.
 """
 import argparse
 import json
@@ -15,10 +15,7 @@ import paper_figures
 ROOT = Path(__file__).resolve().parents[1]
 FAMILIES = {"two_blocks": "Two blocks", "many_blocks": "Many blocks", "geometric": "Geometric",
             "preferential": "Preferential attachment", "roach": "Roach"}
-SCT, MOVES, NONE, PLUS = "diverse beam 64", "control: single-node moves", "control: no improvement", "SCT + moves"
-NAMES = {SCT: "SCT", MOVES: "Greedy ILS", NONE: "Search only", "METIS": "METIS",
-         "METIS, refine all": "METIS, every cut refined", "multistart": "Spectral multistart",
-         "multistart, refine all": "Spectral multistart, every cut refined"}
+SCT, PLUS = "diverse beam 64", "SCT + moves"
 
 
 def read(path):
@@ -55,53 +52,65 @@ def table(columns, header, rows):
 
 SMALL, LARGE = "SCT trained at 100", "SCT trained at 1000"
 SIZES = {100: 1, 1000: 10, 10000: 60}  # seconds for each search
+FINAL = f"{LARGE}, beam + moves (GPU)"  # the default SCT, chosen in experiments/model_choice
+METIS, MULTI, ILS = "METIS + MQI", "spectral multistart", "control: single-node moves, beam"
+OTHERS = {"Core": f"{LARGE}, beam + moves", "NoMoves": f"{LARGE}, beam (GPU)", "Small": f"{SMALL}, beam + moves (GPU)",
+          "Metis": METIS, "MetisAll": f"{METIS} (all cores)", "Multi": MULTI, "Moves": ILS, "MovesAll": f"{ILS} (all cores)",
+          "None": "control: no improvement, beam"}
 
 
 def transfer_tables(write, runs, ref, numbers, f2):
     """Test graphs of three sizes: transfer, the comparison with classical solvers, and the ablation of the network."""
     final = lambda n, m, fam=None: np.array([100 * (r["best"] / ref[n][tuple(g)] - 1) for (k, *g), r in sorted(runs[n].items())
                                              if k == m and fam in (None, g[0])])
-    cell = lambda n, m, fam=None: f2(e.mean()) if len(e := final(n, m, fam)) else "--"
+    cell = lambda n, m, fam=None: f2(final(n, m, fam).mean())
+    found = lambda n, m: f"{100 * (final(n, m) < 1e-6).mean():.0f}"
+    cuts = lambda n, m: f"{np.median([r['candidates'] for (k, *_), r in runs[n].items() if k == m]):,.0f}".replace(",", "{,}")
     rows = []
-    for m, name in (("spectral cut", "Spectral cut"), ("METIS + MQI, time of 10 passes", "METIS, time of 10 passes"),
-                    ("METIS + MQI", "METIS"), ("spectral multistart", "Spectral multistart"),
-                    (f"{SMALL}, 1 pass", "SCT trained at $N=100$, 1 pass"), (f"{SMALL}, 10 passes", "SCT trained at $N=100$, 10 passes"),
-                    (f"{SMALL}, beam (GPU)", "SCT trained at $N=100$, beam search (GPU)"),
+    for m, name in (("spectral cut", "Spectral cut"), (f"{METIS}, time of 10 passes", "METIS, time of 10 passes"), (METIS, "METIS"), (MULTI, "Spectral multistart"),
+                    (f"{SMALL}, 10 passes", "SCT trained at $N=100$, 10 passes"),
+                    (OTHERS["Small"], "SCT trained at $N=100$, beam search"),
                     (f"{LARGE}, 10 passes", "SCT trained at $N=1{,}000$, 10 passes"),
-                    (f"{LARGE}, beam (GPU)", "SCT trained at $N=1{,}000$, beam search (GPU)")):
-        rows.append(" & ".join([name, *(cell(n, m) for n in SIZES)]) + r"\\" + (r"\midrule" if m == "spectral multistart" else ""))
+                    (FINAL, "SCT trained at $N=1{,}000$, beam search")):
+        rows.append(" & ".join([name, *(cell(n, m) for n in SIZES)]) + r"\\" + (r"\midrule" if m in (MULTI, OTHERS["Small"]) else ""))
     write("transfer.tex", table("lccc", "Test size $N$&100&1{,}000&10{,}000", rows))
-    kinds = (f"{SMALL}, 10 passes", f"{SMALL}, beam (GPU)", "METIS + MQI")
-    rows = [" & ".join([name, *(cell(n, m, f) for m in kinds for n in SIZES)]) + r"\\" for f, name in FAMILIES.items()]
-    write("transfer_family.tex", table("lccccccccc", r"&\multicolumn{3}{c}{SCT, 10 passes}&\multicolumn{3}{c}{SCT, beam search (GPU)}&\multicolumn{3}{c}{METIS}"
-                                       r"\\\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}" "\nFamily" + "&100&1{,}000&10{,}000" * 3, rows))
+
+    kinds = (FINAL, OTHERS["Small"], METIS, OTHERS["MetisAll"], MULTI)
+    rows = [" & ".join([name, *(cell(n, m, f) for n in (1000, 10000) for m in kinds)]) + r"\\" for f, name in FAMILIES.items()]
+    head = "SCT&SCT, $N{=}100$&METIS&METIS, 10 cores&Multistart"
+    write("transfer_family.tex", table("lcccccccccc", r"&\multicolumn{5}{c}{$N=1{,}000$, 10\,s}&\multicolumn{5}{c}{$N=10{,}000$, 60\,s}\\\cmidrule(lr){2-6}\cmidrule(lr){7-11}"
+                                       "\nFamily" + ("&" + "&".join(r"\rotatebox{90}{%s}" % h for h in head.split("&"))) * 2, rows))
     rows = []
-    for m, name in ((f"{SMALL}, beam (GPU)", "SCT (GPU)"), (f"{SMALL}, beam", "SCT (CPU)"), ("METIS + MQI", "METIS"), ("spectral multistart", "Spectral multistart")):
-        cells = []
-        for n, times in ((1000, (1, 10)), (10000, (10, 60))):
-            e = final(n, m)
-            cuts = np.median([r["candidates"] for (k, *_), r in runs[n].items() if k == m])
-            cells += [f2(excess(runs[n], m, ref[n], times[0]).mean()), f2(e.mean()), f"{100 * (e < 1e-6).mean():.0f}", f"{cuts:,.0f}".replace(",", "{,}")]
-        rows.append(" & ".join([name, *cells]) + r"\\" + (r"\midrule" if "CPU" in name else ""))
+    for m, name in ((FINAL, "SCT, GPU"), (OTHERS["Core"], "SCT, one core"), (METIS, "METIS, one core"),
+                    (OTHERS["MetisAll"], "METIS, ten cores"), (MULTI, "Spectral multistart, one core")):
+        cells = [c for n, t in ((1000, 1), (10000, 10)) for c in (f2(excess(runs[n], m, ref[n], t).mean()), cell(n, m), found(n, m), cuts(n, m))]
+        rows.append(" & ".join([name, *cells]) + r"\\" + (r"\midrule" if m == OTHERS["Core"] else ""))
     write("classical.tex", table("lcccrcccr", r"&\multicolumn{4}{c}{$N=1{,}000$}&\multicolumn{4}{c}{$N=10{,}000$}\\\cmidrule(lr){2-5}\cmidrule(lr){6-9}"
                                  "\nMethod&1\\,s&10\\,s&Best found&Cuts&10\\,s&60\\,s&Best found&Cuts", rows))
     rows = []
-    for m, name in ((f"{SMALL}, beam (GPU)", "SCT (GPU)"), (f"{SMALL}, beam", "SCT (CPU)"),
-                    ("control: single-node moves, beam", "Greedy single-node moves (greedy ILS)"), ("control: no improvement, beam", "Nothing (search only)")):
-        rows.append(" & ".join([name, *(v for n in (1000, 10000) for v in (cell(n, m), f"{100 * (final(n, m) < 1e-6).mean():.0f}"))]) + r"\\")
+    for m, name in ((FINAL, "Network, then moves (SCT), GPU"), (OTHERS["Core"], "Network, then moves (SCT), one core"), (OTHERS["NoMoves"], "Network only, GPU"),
+                    (ILS, "Moves only (greedy ILS), one core"), (OTHERS["MovesAll"], "Moves only (greedy ILS), ten cores"), (OTHERS["None"], "Nothing (search only), one core")):
+        rows.append(" & ".join([name, *(v for n in (1000, 10000) for v in (cell(n, m), found(n, m)))]) + r"\\")
     write("network.tex", table("lcccc", r"&\multicolumn{2}{c}{$N=1{,}000$, 10\,s}&\multicolumn{2}{c}{$N=10{,}000$, 60\,s}\\\cmidrule(lr){2-3}\cmidrule(lr){4-5}"
                                "\nBranches improved by&Excess (\\%)&Best found (\\%)&Excess (\\%)&Best found (\\%)", rows))
+
+    def compare(key, n, a, b, fam=None):
+        w, t, l, p = paired(final(n, a, fam), final(n, b, fam))
+        numbers[key] = f"{w}/{t}/{l}"
+        numbers[key + "P"] = f"={p:.3f}" if p >= 0.001 else "<0.001"
+        print(f"test graphs, N = {n}, {fam or 'all families'}: {a} vs {b}: {w}/{t}/{l}, sign test p = {p:.4f}")
     for n, size in ((1000, "K"), (10000, "TenK")):
-        for d, tag in (("", "CPU"), (" (GPU)", "GPU")):
-            sct = f"{SMALL}, beam{d}"
-            numbers[f"T{size}{tag}"] = cell(n, sct)
-            for key, m in (("Metis", "METIS + MQI"), ("Multi", "spectral multistart"), ("Moves", "control: single-node moves, beam"),
-                           ("None", "control: no improvement, beam"), *((("Large", f"{LARGE}, beam{d}"),) if n == 1000 else ())):
-                w, t, l, p = paired(final(n, sct), final(n, m))
-                numbers[f"T{size}{tag}{key}"] = f"{w}/{t}/{l}"
-                print(f"test graphs, N = {n}: SCT ({tag}) vs {m}: {w}/{t}/{l}, sign test p = {p:.4f}")
-        for key, m in (("Metis", "METIS + MQI"), ("Multi", "spectral multistart"), ("Moves", "control: single-node moves, beam"), ("None", "control: no improvement, beam")):
+        numbers[f"T{size}"] = cell(n, FINAL)
+        for key, m in OTHERS.items():
             numbers[f"T{size}{key}"] = cell(n, m)
+            compare(f"T{size}Vs{key}", n, FINAL, m)
+        for key in ("Metis", "Multi", "Moves"):
+            compare(f"T{size}CoreVs{key}", n, OTHERS["Core"], OTHERS[key])
+        compare(f"T{size}SmallVsMetis", n, OTHERS["Small"], METIS)
+        for f, tag in (("many_blocks", "Many"), ("preferential", "Pref"), ("geometric", "Geo"), ("two_blocks", "Two")):
+            for key, m in (("", FINAL), ("MetisAll", OTHERS["MetisAll"])):
+                numbers[f"T{size}{tag}{key}"] = cell(n, m, f)
+            compare(f"T{size}{tag}VsMetisAll", n, FINAL, OTHERS["MetisAll"], f)
 
 
 def main():
@@ -151,63 +160,39 @@ def main():
     numbers["ChainSeeds"] = span([excess(search[s], "chains 17", ref, 10).mean() for s in search])
     numbers["FedSeeds"] = span([excess(fed[s], "chains 17", ref, 10).mean() for s in fed])
 
-    # equal time, with the controls
-    both = lambda m, t, fam=None: np.concatenate([excess(control[s], m, ref, t, fam) for s in control])
-    rows, by_family = [], []
-    for m, name in NAMES.items():
-        cuts = np.median([r["candidates"] for s in control for (k, *_), r in control[s].items() if k == m])
-        if m not in (MOVES, NONE):
-            rows.append(" & ".join([name, *(f2(both(m, t).mean()) for t in (0.3, 1, 3, 10)), f"{100 * (both(m, 10) < 1e-6).mean():.0f}",
-                                f"{cuts:,.0f}".replace(",", "{,}")]) + r"\\" + (r"\midrule" if m == SCT else ""))
-        by_family.append(" & ".join([name, *(f2(both(m, 10, f).mean()) for f in FAMILIES)]) + r"\\" + (r"\midrule" if m == NONE else ""))
-    write("equal_time.tex", table("lcccccr", r"&\multicolumn{4}{c}{Excess (\%) after}&Best known&Cuts\\\cmidrule(lr){2-5}" "\nMethod&0.3\\,s&1\\,s&3\\,s&10\\,s&cut found (\\%)&proposed", rows))
     transfer_tables(write, transfer, tref, numbers, f2)
-    # SCT followed by moves, on the CPU (two search seeds) and the GPU (one)
+    # refining selected cuts against refining every cut, for the classical solvers
+    for key, m in (("Metis", "METIS"), ("Multi", "multistart")):
+        for tag, name in (("Selected", m), ("Every", f"{m}, refine all")):
+            numbers[f"Refine{key}{tag}"] = f2(np.mean([excess(run, name, ref, 10).mean() for run in control.values()]))
+
+    # the choice of the model, on validation graphs
+    folder = ROOT / "results/model_choice"
+    vals = {}
+    for n in (1000, 10000):
+        files = {f.stem.removeprefix(f"n{n}_"): read(f.relative_to(ROOT / "results")) for f in sorted(folder.glob(f"n{n}_*.json"))}
+        r = references(*files.values())
+        vals[n] = {k: excess(run, PLUS, r, np.inf).mean() for k, run in files.items() if k != "other"}
     rows = []
-    for m, name in ((SCT, "SCT"), (PLUS, "SCT, then single-node moves"), (MOVES, "Greedy ILS"), ("METIS", "METIS")):
-        runs = combined if m == PLUS else control
-        c = np.concatenate([excess(runs[s], m, ref, 10) for s in runs])
-        g = excess(gpu, m, ref, 10)
-        rows.append(" & ".join([name, f2(c.mean()), f"{100 * (c < 1e-6).mean():.0f}", f2(g.mean()), f"{100 * (g < 1e-6).mean():.0f}"]) + r"\\")
-        numbers[{SCT: "ValSCT", PLUS: "ValPlus", MOVES: "ValMoves", "METIS": "ValMetis"}[m] + "GPU"] = f2(g.mean())
-    write("plus_moves.tex", table("lcccc", r"&\multicolumn{2}{c}{CPU run}&\multicolumn{2}{c}{GPU run}\\\cmidrule(lr){2-3}\cmidrule(lr){4-5}"
-                                  "\nMethod&Excess (\\%)&Best found (\\%)&Excess (\\%)&Best found (\\%)", rows))
-    for key, a, b in (("PlusSCT", PLUS, SCT), ("PlusMoves", PLUS, MOVES), ("PlusMetis", PLUS, "METIS")):
-        w, t, l, pv = paired(excess(gpu, a, ref, 10), excess(gpu, b, ref, 10))
-        numbers[f"GPU{key}"] = f"{w}/{t}/{l}"
-        print(f"GPU, validation: {a} vs {b}: {w}/{t}/{l}, sign test p = {pv:.3f}")
-    write("equal_time_family.tex", table("lccccc", "Method&" + "&".join(f.replace("Preferential attachment", "Pref.\\ att.") for f in FAMILIES.values()), by_family))
-    for key, m in (("Moves", MOVES), ("None", NONE), ("Metis", "METIS"), ("Multi", "multistart")):
-        for s, tag in ((1, "A"), (2, "B")):
-            w, t, l, pv = paired(excess(control[s], SCT, ref, 10), excess(control[s], m, ref, 10))
-            numbers[f"Vs{key}{tag}"] = f"{w}/{t}/{l}"
-            print(f"SCT vs {m}, seed {s}: {w}/{t}/{l}, sign test p = {pv:.3f}")
-    # the control at the time when it has proposed as many cuts as SCT does in 10 s
-    x, y = [], []
-    for s in control:
-        for g in ref:
-            a, b = control[s][(SCT, *g)], control[s][(MOVES, *g)]
-            x.append(100 * (a["best"] / ref[g] - 1))
-            y.append(100 * (at(b, 10 * a["candidates"] / b["candidates"]) / ref[g] - 1))
-    numbers["EqualCutsSCT"], numbers["EqualCutsMoves"] = f2(np.mean(x)), f2(np.mean(y))
-    c = {m: np.median([r["candidates"] for s in control for (k, *_), r in control[s].items() if k == m]) for m in (SCT, MOVES)}
-    numbers["CutRatio"] = f"{c[MOVES] / c[SCT]:.0f}"
+    for name, label in (("sct_shared_c16_n1000_seed0", "$C=16$, trained at $N=1{,}000$ (default)"), ("sct_shared_c16_n100_seed0", "$C=16$, trained at $N=100$"),
+                        ("sct_shared_c32_n1000_seed0", "$C=32$, trained at $N=1{,}000$"), ("sct_shared_c64_n1000_seed0", "$C=64$, trained at $N=1{,}000$"),
+                        ("sct_stuck_c16_n1000_seed0", "$C=16$, trained at $N=1{,}000$, starts from the search"), ("sct_stuck_c16_n100_seed0", "$C=16$, trained at $N=100$, starts from the search"),
+                        ("sct_stuck_c32_n1000_seed0", "$C=32$, trained at $N=1{,}000$, starts from the search")):
+        rows.append(" & ".join([label, f2(vals[1000][name]), f2(vals[10000][name])]) + r"\\")
+    write("model_choice.tex", table("lcc", "Model&$N=1{,}000$, 10\\,s&$N=10{,}000$, 20\\,s", rows))
 
-    # the same number of passes
-    for n, tag in ((640, "Few"), (1600, "Mid"), (6400, "All")):
-        for m, key in ((SCT, "SCT"), (MOVES, "Moves")):
-            e = [100 * (min(phi for c, phi in r["counts"] if c <= n) / ref[r["family"], r["graph"]] - 1) for r in passes if r["method"] == m]
-            numbers[f"Passes{key}{tag}"] = f2(np.mean(e))
+    # how often one try improves a cut that single-node moves cannot
+    esc = json.loads((folder / "escape_sct_shared_c16_n1000_seed0.json").read_text())["records"]
+    print("steps in the escape file:", sorted({r["step"] for r in esc}))
+    for n, tag in ((1000, "K"), (10000, "TenK")):
+        for key, test in (("Moves", lambda x: x == "perturb, moves"), ("SCT", lambda x: x.startswith("perturb, SCT, moves"))):
+            v = [r["success"] for r in esc if r["n"] == n and test(r["step"])]
+            assert len(v) == 25, (key, n, len(v))
+            numbers[f"Escape{key}{tag}"] = f"{100 * np.mean(v):.0f}"
 
-    # the first design on test graphs
-    first = read("time_n1000/time_n1000.json")
-    fref = references(first)
-    methods = list(dict.fromkeys(k[0] for k in first))
-    rows = [" & ".join([m, *(f2(excess(first, m, fref, t).mean()) for t in (0.1, 1, 10)), f"{100 * (excess(first, m, fref, 10) < 1e-6).mean():.0f}"]) + r"\\" for m in methods]
-    write("first_design.tex", table("lcccc", r"&\multicolumn{3}{c}{Excess (\%) after}&Best known\\\cmidrule(lr){2-4}" "\nMethod&0.1\\,s&1\\,s&10\\,s&cut found (\\%)", rows))
     write("numbers.tex", "".join(f"\\newcommand{{\\res{k}}}{{{v}}}\n" for k, v in numbers.items()))
 
-    paper_figures.draw(out / "figs", ROOT, forms, search, control, first, passes, radius, ref, fref, transfer, tref)
+    paper_figures.draw(out / "figs", ROOT, forms, search, passes, radius, ref, transfer, tref)
 
 
 if __name__ == "__main__":

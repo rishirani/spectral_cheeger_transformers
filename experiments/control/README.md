@@ -48,6 +48,6 @@ Everything else is the same: beam, perturbations, random starts, and the rule fo
 - The combination still loses to the moves alone, on 2 / 37 / 11 graphs.
 - The CPU runs were made before the search was changed to refine in the background on a GPU. That change does not affect the CPU.
 
-**Larger graphs.** [transfer](../transfer/) repeats the ablation on test graphs with 1,000 and 10,000 nodes. Greedy ILS is better at both sizes.
+**The final ablation is in [transfer](../transfer/).** The runs here use an earlier setup: weights trained at 100 nodes, and graphs with 1,000 nodes only. With the final setup on test graphs, greedy ILS is as good as SCT or better at 1,000 nodes, and SCT is better at 10,000.
 
-**Limits.** One training seed. Not tested: a network trained on the cuts that this search produces.
+**Limits.** One training seed.

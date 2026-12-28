@@ -6,11 +6,12 @@ Each folder has a `README.md` with the question, the setup, the findings and the
 |---|---|---|
 | [attention_forms](attention_forms/) | Should the modes see the cut, and what should be fed back between passes? | preliminary: one training seed |
 | [search](search/) | How should cuts be proposed, pruned and refined at test time? | preliminary: one training seed |
-| [control](control/) | Does the same search do as well without the network? | preliminary: it does better, on the CPU and against SCT on a GPU |
-| [transfer](transfer/) | Do weights trained on 100 nodes work on 1,000 and 10,000? Includes the comparison with classical solvers and the search without the network at both sizes | preliminary: yes at 1,000; at 10,000 METIS is better |
+| [control](control/) | Does the same search do as well without the network? | done, on validation graphs with 1,000 nodes: yes there. The final ablation is in transfer |
+| [transfer](transfer/) | **The main comparison.** Do the same weights work on 100, 1,000 and 10,000 nodes? Includes the comparison with classical solvers and the search without the network at both sizes | done with one training seed: SCT beats the classical solvers at both sizes, and the search without the network at 10,000 |
 | [model_choice](model_choice/) | Do more channels, or starting cuts taken from the search, give a better network? | done, on validation graphs: 16 channels, trained at 1,000 nodes, with moves after each pass |
 | [ipc](ipc/) | Does refining with MQI instead of IPC put METIS at a disadvantage? | done: the cuts are the same, IPC is faster |
 | [neural](neural/) | How does SCT compare with earlier neural methods? | running |
+| [seeds](seeds/) | How much do results vary between training runs? | running |
 | [networks](networks/) | Do weights trained on synthetic graphs work on real networks? | not run yet |
 | [time_n1000](time_n1000/) | The first design: does SCT find better cuts than classical solvers in the same time? | preliminary: one training seed |
 
@@ -24,7 +25,8 @@ Each folder has a `README.md` with the question, the setup, the findings and the
 | 4 | `sh experiments/transfer/run.sh` | 10 hours, trains the model for 1,000 nodes |
 | 5 | `sh experiments/model_choice/run.sh` | 9 hours, needs the models of steps 1 and 4 |
 | any | `sh experiments/neural/run.sh` | 2 hours |
-| 6 | `sh experiments/networks/run.sh` | 2 hours, needs the model chosen in step 5 |
+| 6 | `sh experiments/seeds/run.sh` | 3 hours, trains the final model with four more seeds |
+| 7 | `sh experiments/networks/run.sh` | 2 hours, needs the model chosen in step 5 |
 | any | `sh experiments/ipc/run.sh`, `sh experiments/time_n1000/run.sh` | minutes; 40 minutes |
 
 The trained weights are in the repository, so every evaluation can also be run without training. Times are rough. Searches stop at a time limit, so their results vary a little with the machine and from run to run.
