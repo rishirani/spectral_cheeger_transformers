@@ -13,7 +13,7 @@ Each folder has a `README.md` with the question, the setup, the findings and the
 | [neural](neural/) | How does SCT compare with earlier neural methods? | Gatti et al. done, results in networks |
 | [seeds](seeds/) | How much do results vary between training runs? | done: the conclusions hold for all five seeds |
 | [networks](networks/) | Do weights trained on synthetic graphs work on real networks? | done: SCT finds the best known cut on four of five, as METIS does, and METIS is best on the fifth |
-| [ablations](ablations/) | Which parts of the network matter? | running |
+| [ablations](ablations/) | Which parts of the network matter? | done: attention over the modes matters most, then reading the current cut |
 | [time_n1000](time_n1000/) | The first design: does SCT find better cuts than classical solvers in the same time? | preliminary: one training seed |
 
 ## Order of the runs
