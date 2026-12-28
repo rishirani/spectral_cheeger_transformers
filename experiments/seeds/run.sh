@@ -8,3 +8,14 @@ train() { # seed
 }
 train 1 & a=$!; train 2 & b=$!; wait $a; wait $b
 train 3 & a=$!; train 4 & b=$!; wait $a; wait $b
+
+# Tests each new model like the seed 0 model: same test graphs, times and search. One run at a time, on an idle machine.
+GPU=mps  # cuda on an NVIDIA GPU
+for seed in 1 2 3 4; do
+  for size in "1000 10" "10000 60"; do # nodes, seconds
+    set -- $size
+    out=results/seeds/n$1_seed$seed.json
+    [ -f $out ] || $PY scripts/eval_transfer.py --device $GPU --weights "SCT seed $seed=weights/sct_shared_c16_n1000_seed$seed.pt" \
+      --beams "SCT seed $seed:sct+moves" --n $1 --budget $2 --graphs 10 --out $out
+  done
+done
