@@ -43,14 +43,14 @@ print(tracker.best, tracker.cut)                        # conductance, and the c
 
 ## Main results
 
-Mean excess conductance in percent over the best known cut, on 50 test graphs per size. Lower is better. All methods get the same time.
+Mean excess conductance in percent over the best known cut, on 50 test graphs per size. Lower is better. All methods get the same time. SCT on the GPU is the mean over five training seeds, with the range.
 
 | Method | 1,000 nodes, 10 s | 10,000 nodes, 60 s |
 |---|---|---|
-| **SCT, GPU** | 0.39 | **0.20** |
-| SCT, one CPU core | 0.51 | 0.29 |
-| METIS + MQI, ten CPU cores | 1.02 | 1.97 |
-| Spectral multistart, one CPU core | 1.22 | 4.12 |
-| Same search without the network (greedy ILS), ten CPU cores | **0.04** | 0.87 |
+| **SCT, GPU** | 0.55 (0.39 to 0.69) | **0.31** (0.25 to 0.40) |
+| SCT, one CPU core, first seed only | 0.51 | 0.34 |
+| METIS + MQI, ten CPU cores | 1.02 | 2.02 |
+| Spectral multistart, one CPU core | 1.22 | 4.18 |
+| Same search without the network (greedy ILS), ten CPU cores | **0.04** | 0.92 |
 
-The gain over METIS is largest on graphs with many communities, and METIS is slightly better on graphs with two. The network pays off at 10,000 nodes: at 1,000, the same search with greedy moves alone is as good or better. These numbers come from one training seed. See [experiments/transfer/](experiments/transfer/).
+The gain over METIS is largest on graphs with many communities, and METIS is slightly better on graphs with two, and on geometric graphs at 10,000 nodes. The network pays off at 10,000 nodes: at 1,000, the same search with greedy moves alone is as good or better. See [experiments/transfer/](experiments/transfer/) for all methods and [experiments/seeds/](experiments/seeds/) for the training seeds.

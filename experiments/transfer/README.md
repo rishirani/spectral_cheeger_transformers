@@ -18,7 +18,7 @@ Times include the eigenvectors. Every timed run has the machine to itself.
 
 **Run.** `sh experiments/transfer/run.sh`
 
-**Findings.** Mean excess in percent over the best cut that any method in this experiment found.
+**Findings.** Mean excess in percent over the best cut that any method in this experiment found. All SCT results on this page use the first training seed, which has the lowest mean excess of five at 1,000 nodes and is level with the lowest at 10,000. [seeds](../seeds/) has the other four.
 
 | Method | N = 100 | N = 1,000 | N = 10,000 |
 |---|---|---|---|
@@ -55,4 +55,4 @@ Graphs on which SCT (trained at 1,000 nodes) is better / equal / worse, with the
 - **Transfer.** Weights trained at 1,000 nodes work at 10,000. Weights trained at 100 have a lower mean excess than METIS on one core there, but the paired result is not conclusive (18 / 20 / 12).
 - At 100 nodes, every search finds the best known cut on nearly all graphs, so this size cannot separate them.
 
-**Limits.** One training seed per model and one search seed. Synthetic graphs only. An earlier version of this experiment, with 64 cuts per batch, no moves after a pass and weights trained at 100 nodes, lost to METIS and greedy ILS at 10,000 nodes; it used other test graphs and is in the history of this repository.
+**Limits.** One training seed per model here (five for the final model in [seeds](../seeds/)) and one search seed. Synthetic graphs only. An earlier version of this experiment, with 64 cuts per batch, no moves after a pass and weights trained at 100 nodes, lost to METIS and greedy ILS at 10,000 nodes; it used other test graphs and is in the history of this repository.

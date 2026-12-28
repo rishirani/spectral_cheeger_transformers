@@ -12,7 +12,7 @@
 | Communication network | SNAP/email-Enron |
 | Finite-element mesh | DIMACS10/fe_4elt2 |
 
-Every method has 60 seconds from the raw graph, including the eigenvectors, and three search seeds. One method runs at a time. SCT runs on a GPU and on one CPU core, METIS on one core and on all cores, and the other methods on one core.
+Every method has 60 seconds from the raw graph, including the eigenvectors, and three search seeds. One method runs at a time. SCT makes single-node moves after each pass, as in the other final comparisons. It runs on a GPU, there also without the moves, and on one CPU core, METIS on one core and on all cores, and the other methods on one core.
 
 **Run.** `sh experiments/networks/run.sh`. The networks are downloaded into `data/`, which git ignores. The neural baseline runs after `sh experiments/neural/run.sh`, which installs its environment.
 
