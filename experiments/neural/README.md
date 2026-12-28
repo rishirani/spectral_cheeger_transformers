@@ -6,6 +6,6 @@
 
 **Run.** `sh experiments/neural/run.sh`
 
-**Findings.** Not available yet.
+**Findings.** See the table in [networks](../networks/). With random restarts and our refinement, the baseline finds the best known cut on three of five real networks, against four for SCT, and has a higher excess than SCT on the other two.
 
 **Limits.** One training seed. The graphs differ from the meshes that the authors train on.

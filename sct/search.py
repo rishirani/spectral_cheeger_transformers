@@ -83,6 +83,7 @@ class Bound:
     """
 
     reset = 10
+    piece = 2_000_000  # cuts times nodes that go to the GPU at once in start(); more can exhaust its memory
 
     def __init__(self, model, g, lam, V, beta=5.0):
         self.model, self.beta = model, beta
@@ -116,16 +117,19 @@ class Bound:
     def start(self, s, g):
         """One pass and the sweeps of all outputs on the device. Returns a function that waits for the result:
         lists of conductances and cuts, and the next tokens. On a GPU the CPU is free until that function is called."""
-        z, nxt = self.forward(s, 0)
         if not hasattr(self, "edges"):
             u, v = np.repeat(np.arange(g.n), g.deg), g.indices
             self.edges = [torch.as_tensor(a[u < v].astype(np.int64), device=self.device) for a in (u, v)]
             self.deg = torch.as_tensor(g.deg.astype(np.float32), device=self.device)
-        cut, vol, x = sweep_batch(z, *self.edges, self.deg)
+        parts, size = [], max(1, self.piece // g.n)
+        for i in range(0, len(s), size):
+            z, nxt = self.forward(s[i : i + size], 0)
+            parts.append((*sweep_batch(z, *self.edges, self.deg), nxt))
 
         def wait():
-            c, v = cut.cpu().numpy().astype(np.int64), vol.cpu().numpy().astype(np.int64)
-            return c / np.minimum(v, int(g.deg.sum()) - v), x.cpu().numpy(), nxt.cpu().numpy()
+            c, v, x, nxt = (np.concatenate([a.cpu().numpy() for a in column]) for column in zip(*parts))
+            c, v = c.astype(np.int64), v.astype(np.int64)
+            return c / np.minimum(v, int(g.deg.sum()) - v), x, nxt
         return wait
 
 

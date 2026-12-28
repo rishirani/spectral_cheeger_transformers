@@ -87,28 +87,44 @@ class Mixer(nn.Module):
 
 
 class SoftmaxLayer(Layer):
-    masked = True  # the modes do not attend to the cut
+    """As Layer, with a softmax over the tokens that a token attends to. `cache` is inherited."""
 
-    def forward(self, H, pi, n, last=False):
-        B, T, N, C = H.shape
-        h = self.h
-        rms = lambda H: H / torch.sqrt((H * H).sum((2, 3), keepdim=True) / (n * C) + 1e-6)
-        split = lambda x: x.view(B, -1, N, h, C // h).permute(0, 3, 1, 2, 4).flatten(3)
-        R = rms(H)
-        q, k = nn.functional.linear(R, self.qk.weight).chunk(2, -1)
-        a = split(q * pi) @ split(k).transpose(2, 3) / (C // h) ** 0.5
-        mask = torch.zeros(T, T, dtype=torch.bool, device=H.device)
-        mask[1:, 0] = True
-        a = a.masked_fill(mask, -torch.inf).softmax(-1)
-        H = H + self.o((a @ split(self.v(R))).view(B, h, T, N, C // h).permute(0, 2, 3, 1, 4).flatten(3))
-        return H + self.f2(torch.tanh(self.f1(rms(H))))
+    def forward(self, H, pi, n):
+        """The mode tokens (B, K, N, C), which attend only to each other."""
+        B, _, N, C = H.shape
+        keys, values = self.cache(H, pi, n)
+        R = H / torch.sqrt((H * H).sum((2, 3), keepdim=True) / (n * C) + 1e-6)
+        q = nn.functional.linear(R, self.qk.weight.chunk(2)[0]).view(B, -1, N, self.h, C // self.h).permute(0, 3, 1, 2, 4).flatten(3)
+        m = (q @ keys.transpose(2, 3) / (C // self.h) ** 0.5).softmax(-1) @ values
+        return self.update(H, m.view(B, self.h, -1, N, C // self.h).permute(0, 2, 3, 1, 4).flatten(3), n)
+
+    def cut_step(self, H, pi, n, K, V):
+        """The cut tokens (B, 1, N, C), which attend to the modes and to themselves."""
+        B, _, N, C = H.shape
+        d = C // self.h
+        R = H / torch.sqrt((H * H).sum((2, 3), keepdim=True) / (n * C) + 1e-6)
+        split = lambda x: x.view(B, N, self.h, d).permute(0, 2, 1, 3).flatten(2)[:, :, None]  # (B, h, 1, N C/h)
+        W_q, W_k = self.qk.weight.chunk(2)
+        q, own = split(nn.functional.linear(R, W_q)), split(nn.functional.linear(R, W_k) * pi)
+        own = (q * own).sum(3, keepdim=True)
+        modes = (q.permute(2, 1, 0, 3) @ K.transpose(2, 3)).permute(2, 1, 0, 3) if len(K) == 1 else q @ K.transpose(2, 3)
+        a = (torch.cat([own, modes], 3) / d**0.5).softmax(-1)
+        b = a[..., 1:]
+        m = (b.permute(2, 1, 0, 3) @ V).permute(2, 1, 0, 3) if len(V) == 1 else b @ V
+        m = a[..., :1] * split(self.v(R)) + m
+        return self.update(H, m.view(B, self.h, N, d).permute(0, 2, 1, 3).flatten(2)[:, None], n)
+
+    def update(self, H, m, n):
+        H = H + self.o(m)
+        R = H / torch.sqrt((H * H).sum((2, 3), keepdim=True) / (n * H.shape[3]) + 1e-6)
+        return H + self.f2(torch.tanh(self.f1(R)))
 
 
 class Softmax(SCT):
-    """The masked form with a softmax. The modes are recomputed in every pass; the result is the same as with a cache."""
+    """The masked form with a softmax. The modes are cached as in SCT."""
 
     def __init__(self, modes=24, channels=16, heads=4, layers=3):
-        super().__init__(modes, channels, heads, layers)
+        super().__init__(modes, channels, heads, layers, shared=True)
         self.config = dict(modes=modes, channels=channels, heads=heads, layers=layers)
         self.layers = nn.ModuleList(SoftmaxLayer(channels, heads) for _ in range(layers))
 
