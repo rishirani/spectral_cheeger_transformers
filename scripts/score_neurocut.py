@@ -1,4 +1,4 @@
-"""Conductance of the cuts that NeuroCUT wrote for the real networks, as they are and after our refinement.
+"""Conductance of the cuts that NeuroCUT wrote for the real networks, as they are and after the refinement that all searches share.
 
 Usage: python scripts/score_neurocut.py <results folder of the run>/test_set --log <output of the run> --out <file>
 """

@@ -8,16 +8,16 @@ NeuroCUT (Shah et al., 2023) also runs with the authors' code, which has no lice
 
 **Run.** `sh experiments/neural/run.sh` for Gatti et al., then `sh experiments/neural/neurocut.sh` for NeuroCUT (most of a day).
 
-**Findings.** See the table in [networks](../networks/). With random restarts and our refinement, the baseline finds the best known cut on three of five real networks, against four for SCT, and has a higher excess than SCT on the other two.
+**Findings.** See the table in [networks](../networks/). With random restarts and the shared refinement, the baseline finds the best known cut on three of five real networks, against four for SCT, and has a higher excess than SCT on the other two.
 
 NeuroCUT, excess in percent over the best cut of any method (`results/networks/neurocut.json`):
 
-| Network | Its own cut | After our refinement | Time of the moves, one core |
+| Network | NeuroCUT, its own cut | After the shared refinement | Time of the moves, one core |
 |---|---|---|---|
 | Power grid | 96.46 | 23.94 | 1.9 hours |
 | Collaboration network | 1,537.79 | 0.00 | 1.2 hours |
 | Finite-element mesh | 21.30 | 0.00 | 9.6 hours |
 
-SCT finds the best known cut of all three within 60 seconds. The times were measured while other experiments ran, so they are only rough.
+The refinement (MQI, then single-node moves) is not part of NeuroCUT. It is shown because every other search, including SCT, uses it. SCT finds the best known cut of all three within 60 seconds. The times were measured while other experiments ran, so they are only rough.
 
 **Limits.** NeuroCUT is trained for the normalized cut, not for conductance, and gets one run without restarts. The other methods search repeatedly. One training seed. The graphs differ from the meshes that the authors train on.
