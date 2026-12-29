@@ -16,7 +16,7 @@ The masked form is much faster, but its modes cannot adapt to the cut. The exper
 
 **Output.** `results/attention_forms/attention_forms.json` (training seed 0), `attention_forms_seed1.json`, `attention_forms_seed2.json`, and `speed.json`. The plot shows seed 0.
 
-**Findings.** Mean excess over the best known cut in percent, over 25 graphs and three training seeds. In brackets: the three seeds. The last column is the median number of search rounds in 10 seconds.
+**Findings.** Mean excess in percent over the best cut found in these three runs, over 25 graphs and three training seeds. In brackets: the three seeds. The last column is the median number of search rounds in 10 seconds.
 
 | Method | 0.3 s | 1 s | 3 s | 10 s | Rounds |
 |---|---|---|---|---|---|

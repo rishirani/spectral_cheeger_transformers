@@ -16,7 +16,7 @@ The number after the name is how many cuts go through the network at once. "Refi
 
 **Run.** `sh experiments/search/run.sh`
 
-**Findings.** Mean excess in percent over the best cut known from any file in `results/search/` and `results/attention_forms/`. The paper also counts the cuts found later in `results/control/`, so its values are somewhat higher. The last column is the number of graphs, out of 25, on which the search ends better / equal / worse than "chains 17" with the same model.
+**Findings.** Mean excess in percent over the best cut known from any file in `results/search/` and `results/attention_forms/`. The paper also counts the cuts found later in `results/control/`, so its values are somewhat higher. The training seeds 1 and 2 of the attention forms came after this table. They improve the best known cut of four graphs by 0.1 to 0.6%, which would raise every mean by about 0.06. The last column is the number of graphs, out of 25, on which the search ends better / equal / worse than "chains 17" with the same model.
 
 | Masked model | 1 s | 10 s | Against chains 17 |
 |---|---|---|---|
