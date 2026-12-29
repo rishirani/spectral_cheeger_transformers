@@ -8,3 +8,7 @@ torch==2.11.0
 torch-geometric==2.8.1
 setuptools
 wheel
+matplotlib==3.11.2
+pandas==3.1.2
+seaborn==0.13.2
+tqdm==4.70.2

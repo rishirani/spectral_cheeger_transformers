@@ -16,7 +16,7 @@ Every method has 60 seconds from the raw graph, including the eigenvectors, and 
 
 **Run.** `sh experiments/networks/run.sh`. The networks are downloaded into `data/`, which git ignores. The neural baseline runs after `sh experiments/neural/run.sh`, which installs its environment.
 
-**Output.** `results/networks/`: one file per device, and `gatti.json` for the neural baseline. `volume_share` is the share of the total degree on the smaller side of the cut.
+**Output.** `results/networks/`: one file per device, and `gatti.json` and `neurocut.json` for the neural baselines. `volume_share` is the share of the total degree on the smaller side of the cut.
 
 **Findings.** Mean excess in percent over the best cut of any method, after 60 seconds, over three search seeds.
 
@@ -32,6 +32,7 @@ Every method has 60 seconds from the raw graph, including the eigenvectors, and 
 - **These four networks do not separate the methods.** METIS, multistart and greedy ILS find the same cuts, and on the collaboration and communication networks the spectral cut is already the best one.
 - **On the road network, METIS is clearly best.** SCT on the GPU comes second, ahead of multistart, the neural baseline and greedy ILS. It evaluates about 900 cuts there in 60 seconds, against about 1,650 for METIS on one core.
 - **The moves after each pass matter on the road network:** without them, SCT on the GPU has a mean excess of 4.82.
+- NeuroCUT is much slower and runs without the time limit, on three networks only. Its results are in [neural](../neural/).
 - Gatti et al. is run with repeated random starts and the same refinement as every other method. Its single output, without these, has an excess of 24 to 2,399 percent.
 
 **Note.** In a first GPU run, a batch of 128 cuts of the road network did not fit into the memory of the GPU and no round finished in time. The search now splits large batches into pieces (`Bound.piece` in `sct/search.py`), which does not change its output. All five networks were run again.

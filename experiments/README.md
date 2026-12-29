@@ -10,7 +10,7 @@ Each folder has a `README.md` with the question, the setup, the findings and the
 | [transfer](transfer/) | **The main comparison.** Do the same weights work on 100, 1,000 and 10,000 nodes? Includes the comparison with classical solvers and the search without the network at both sizes | done, with five training seeds in [seeds](seeds/): SCT beats the classical solvers at both sizes, and the search without the network at 10,000 |
 | [model_choice](model_choice/) | Do more channels, or starting cuts taken from the search, give a better network? | done, on validation graphs: 16 channels, trained at 1,000 nodes, with moves after each pass |
 | [ipc](ipc/) | Does refining with MQI instead of IPC put METIS at a disadvantage? | done: the cuts are the same, IPC is faster |
-| [neural](neural/) | How does SCT compare with earlier neural methods? | Gatti et al. done, results in networks |
+| [neural](neural/) | How does SCT compare with earlier neural methods? | done: both baselines are behind SCT or level with it on the real networks |
 | [seeds](seeds/) | How much do results vary between training runs? | done: the conclusions hold for all five seeds |
 | [networks](networks/) | Do weights trained on synthetic graphs work on real networks? | done: SCT finds the best known cut on four of five, as METIS does, and METIS is best on the fifth |
 | [ablations](ablations/) | Which parts of the network matter? | done: attention over the modes matters most, then reading the current cut |
@@ -26,6 +26,7 @@ Each folder has a `README.md` with the question, the setup, the findings and the
 | 4 | `sh experiments/transfer/run.sh` | 10 hours, trains the model for 1,000 nodes |
 | 5 | `sh experiments/model_choice/run.sh` | 9 hours, needs the models of steps 1 and 4 |
 | any | `sh experiments/neural/run.sh` | 2 hours |
+| any, after networks | `sh experiments/neural/neurocut.sh` | most of a day on one core |
 | 6 | `sh experiments/seeds/run.sh` | 6 hours, trains the final model with four more seeds |
 | 7 | `sh experiments/networks/run.sh` | 2 hours, needs the model chosen in step 5 |
 | 8 | `sh experiments/ablations/run.sh` | about 7 hours, trains 26 small models |
